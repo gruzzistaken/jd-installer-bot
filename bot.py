@@ -1,0 +1,387 @@
+"""Discord bot: asks which installer to run after a JDownloader download, then mirrors the
+installer's buttons / checkboxes / text fields as Discord components so you can click through it."""
+import asyncio
+import io
+import json
+import ntpath
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import discord
+from aiohttp import web
+
+import installer_ui as ui
+
+CFG = json.loads((Path(__file__).parent / "config.json").read_text(encoding="utf-8"))
+TOKEN = CFG["token"]
+CHANNEL_ID = int(CFG["channel_id"])
+# Only these Discord users can click anything. The first one gets the @ping.
+USER_IDS = [int(x) for x in (CFG.get("user_ids") or [CFG["user_id"]])]
+USER_ID = USER_IDS[0]
+PORT = int(CFG.get("port", 8765))
+# "Install to ..." button puts the installer's default folder name under this root.
+INSTALL_ROOT = CFG.get("default_install_root", "C:\\Games")
+PATH_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")  # looks like C:\... or \\server\...
+
+# pywinauto/COM must stay on a single thread.
+pool = ThreadPoolExecutor(max_workers=1)
+
+
+async def run(fn, *args):
+    return await asyncio.get_running_loop().run_in_executor(pool, lambda: fn(*args))
+
+
+def short(s, n):
+    s = s or ""
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+class OwnerView(discord.ui.View):
+    async def interaction_check(self, interaction):
+        if interaction.user.id not in USER_IDS:
+            await interaction.response.send_message("This isn't yours.", ephemeral=True)
+            return False
+        return True
+
+
+# ---------------------------------------------------------------------------------------
+# Step 1: "Run installer.exe?" / "Pick exe to run"
+# ---------------------------------------------------------------------------------------
+
+JUNK = re.compile(r"unins|uninstall", re.I)
+
+
+def find_exes(folder: Path):
+    exes = [p for p in folder.rglob("*.exe") if not JUNK.search(p.name)]
+    exes.sort(key=lambda p: (len(p.relative_to(folder).parts), str(p).lower()))
+    return exes[:25]
+
+
+class PickView(OwnerView):
+    def __init__(self, exes, root):
+        super().__init__(timeout=None)
+        self.exes = exes
+
+        if len(exes) == 1:
+            run_btn = discord.ui.Button(label="Run it", style=discord.ButtonStyle.success)
+
+            async def on_run(interaction):
+                await interaction.response.defer()
+                await start_installer(interaction.message, exes[0])
+
+            run_btn.callback = on_run
+            self.add_item(run_btn)
+        else:
+            sel = discord.ui.Select(
+                placeholder="Pick exe to run",
+                options=[
+                    discord.SelectOption(label=short(str(p.relative_to(root)), 100), value=str(i))
+                    for i, p in enumerate(exes)
+                ],
+            )
+
+            async def on_pick(interaction):
+                await interaction.response.defer()
+                await start_installer(interaction.message, exes[int(sel.values[0])])
+
+            sel.callback = on_pick
+            self.add_item(sel)
+
+        skip = discord.ui.Button(label="Skip", style=discord.ButtonStyle.secondary)
+
+        async def on_skip(interaction):
+            await interaction.response.edit_message(content="Skipped.", view=None)
+
+        skip.callback = on_skip
+        self.add_item(skip)
+
+
+async def announce(folder: Path):
+    exes = await asyncio.get_running_loop().run_in_executor(None, find_exes, folder)
+    if not exes:
+        return
+    channel = bot.get_channel(CHANNEL_ID) or await bot.fetch_channel(CHANNEL_ID)
+    if len(exes) == 1:
+        text = f"<@{USER_ID}> Download finished: `{folder.name}`\nRun `{exes[0].name}`?"
+    else:
+        text = f"<@{USER_ID}> Download finished: `{folder.name}`\nFound {len(exes)} exes. Pick exe to run:"
+    await channel.send(text, view=PickView(exes, folder))
+
+
+# ---------------------------------------------------------------------------------------
+# Step 2: mirror the installer UI
+# ---------------------------------------------------------------------------------------
+
+def signature(snap, items):
+    return (
+        snap["title"],
+        tuple(snap["texts"]),
+        round(snap["progress"] or -1),
+        tuple((i.kind, i.text, i.enabled, i.checked, i.value) for i in items),
+    )
+
+
+def build_embed(name, snap):
+    desc = short("\n".join(snap["texts"]), 3500) or "*(no text read from this page)*"
+    e = discord.Embed(title=short(snap["title"] or name, 250), description=desc, color=0x5865F2)
+    if snap["progress"] is not None:
+        e.add_field(name="Progress", value=f"{snap['progress']:.0f}%")
+    e.set_footer(text=time.strftime("Updated %H:%M:%S"))
+    return e
+
+
+class TextModal(discord.ui.Modal):
+    def __init__(self, ctl, idx, current):
+        super().__init__(title="Edit field")
+        self.ctl, self.idx = ctl, idx
+        self.input = discord.ui.TextInput(
+            label="Value", default=short(current, 4000), required=False, max_length=4000
+        )
+        self.add_item(self.input)
+
+    async def on_submit(self, interaction):
+        await self.ctl.act(interaction, self.ctl.session.set_text, self.idx, self.input.value)
+
+
+class Panel(OwnerView):
+    def __init__(self, ctl):
+        super().__init__(timeout=None)
+        s = ctl.session
+
+        checks = [(i, it) for i, it in enumerate(s.items) if it.kind == "check"][:25]
+        radios = [(i, it) for i, it in enumerate(s.items) if it.kind == "radio"][:25]
+        edits = [(i, it) for i, it in enumerate(s.items) if it.kind == "edit"][:5]
+        buttons = [(i, it) for i, it in enumerate(s.items) if it.kind == "button"]
+
+        if checks:
+            sel = discord.ui.Select(
+                placeholder="Checkboxes (highlighted = ticked)",
+                min_values=0,
+                max_values=len(checks),
+                options=[
+                    discord.SelectOption(
+                        label=short(it.text or f"Checkbox {n + 1}", 100), value=str(i), default=it.checked
+                    )
+                    for n, (i, it) in enumerate(checks)
+                ],
+            )
+
+            async def on_checks(interaction):
+                chosen = {int(v) for v in sel.values}
+                wanted = {i: (i in chosen) for i, _ in checks}
+                await ctl.act(interaction, s.set_checks, wanted)
+
+            sel.callback = on_checks
+            self._add(sel)
+
+        if radios:
+            rsel = discord.ui.Select(
+                placeholder="Options",
+                min_values=1,
+                max_values=1,
+                options=[
+                    discord.SelectOption(
+                        label=short(it.text or f"Option {n + 1}", 100), value=str(i), default=it.checked
+                    )
+                    for n, (i, it) in enumerate(radios)
+                ],
+            )
+
+            async def on_radio(interaction):
+                await ctl.act(interaction, s.choose_radio, int(rsel.values[0]))
+
+            rsel.callback = on_radio
+            self._add(rsel)
+
+        path_done = False
+        for n, (i, it) in enumerate(edits):
+            b = discord.ui.Button(
+                label=short(f"✏️ {n + 1}: {it.value or '(empty)'}", 80),
+                style=discord.ButtonStyle.secondary,
+            )
+
+            async def on_edit(interaction, i=i, value=it.value):
+                await interaction.response.send_modal(TextModal(ctl, i, value))
+
+            b.callback = on_edit
+            self._add(b)
+
+            # Path chooser: offer "install to <root>\<installer's default folder name>".
+            if not path_done and PATH_RE.match(it.value or ""):
+                path_done = True
+                current = it.value.rstrip("\\/")
+                name = ntpath.basename(current)
+                if name and not name.endswith(":"):
+                    target = ntpath.join(INSTALL_ROOT, name)
+                    if target.lower() != current.lower():
+                        pb = discord.ui.Button(
+                            label=short(f"📁 Install to {target}", 80),
+                            style=discord.ButtonStyle.success,
+                        )
+
+                        async def on_default(interaction, i=i, target=target):
+                            await ctl.act(interaction, s.set_text, i, target)
+
+                        pb.callback = on_default
+                        self._add(pb)
+
+        for i, it in buttons[:10]:
+            label = it.text or "(button)"
+            if re.match(r"(cancel|quit|exit|no\b)", label, re.I):
+                style = discord.ButtonStyle.danger
+            elif re.match(r"(next|install|finish|agree|accept|yes|ok|continue|run)", label, re.I):
+                style = discord.ButtonStyle.primary
+            else:
+                style = discord.ButtonStyle.secondary
+            b = discord.ui.Button(label=short(label, 80), style=style, disabled=not it.enabled)
+
+            async def on_button(interaction, i=i):
+                await ctl.act(interaction, s.press, i)
+
+            b.callback = on_button
+            self._add(b)
+
+        # Fixed control row
+        for label, handler in (
+            ("🔄", ctl.on_refresh),
+            ("📸 Screenshot", ctl.on_screenshot),
+            ("⏹ Stop", ctl.on_stop),
+        ):
+            b = discord.ui.Button(label=label, style=discord.ButtonStyle.secondary, row=4)
+            b.callback = handler
+            self._add(b)
+
+    def _add(self, item):
+        try:
+            self.add_item(item)
+        except ValueError:
+            pass  # out of Discord component slots; drop the overflow
+
+
+class Controller:
+    def __init__(self, session, message, name):
+        self.session, self.message, self.name = session, message, name
+        self.view = None
+        self.sig = None
+        self.done = False
+        self.lock = asyncio.Lock()
+
+    async def show(self, snap):
+        async with self.lock:
+            if self.done:
+                return
+            new_view = Panel(self)
+            old, self.view = self.view, new_view
+            self.sig = signature(snap, self.session.items)
+            await self.message.edit(content=None, embed=build_embed(self.name, snap), view=new_view)
+            if old:
+                old.stop()
+
+    async def finish(self, text):
+        async with self.lock:
+            self.done = True
+            if self.view:
+                self.view.stop()
+            await self.message.edit(content=text, embed=None, view=None)
+
+    async def act(self, interaction, fn, *args):
+        await interaction.response.defer()
+        try:
+            await run(fn, *args)
+        except Exception as e:
+            await interaction.followup.send(f"Action failed: {short(str(e), 300)}", ephemeral=True)
+        snap = await run(self.session.settle)
+        if snap is None:
+            await self.finish("Installer window closed — probably finished ✅")
+        else:
+            await self.show(snap)
+
+    async def on_refresh(self, interaction):
+        await interaction.response.defer()
+        snap = await run(self.session.refresh)
+        if snap is None:
+            await self.finish("Installer window closed — probably finished ✅")
+        else:
+            await self.show(snap)
+
+    async def on_screenshot(self, interaction):
+        await interaction.response.defer()
+        try:
+            data = await run(self.session.screenshot)
+            await interaction.followup.send(file=discord.File(io.BytesIO(data), "installer.png"))
+        except Exception as e:
+            await interaction.followup.send(f"Screenshot failed: {short(str(e), 300)}", ephemeral=True)
+
+    async def on_stop(self, interaction):
+        await interaction.response.defer()
+        await self.finish("Session ended (the installer was left running).")
+
+    async def autorefresh(self):
+        """Keeps the panel current during progress pages without you pressing refresh."""
+        misses = 0
+        while not self.done:
+            await asyncio.sleep(5)
+            if self.done:
+                return
+            try:
+                snap = await run(self.session.refresh)
+            except Exception:
+                continue
+            if snap is None:
+                misses += 1
+                if misses >= 3:
+                    await self.finish("Installer window closed — probably finished ✅")
+                    return
+                continue
+            misses = 0
+            if signature(snap, self.session.items) != self.sig:
+                await self.show(snap)
+
+
+async def start_installer(message, exe: Path):
+    session = ui.InstallerSession(str(exe))
+    await message.edit(content=f"Launching `{exe.name}`…", embed=None, view=None)
+    try:
+        await run(session.launch)
+        snap = await run(session.wait_for_window, 45)
+    except Exception as e:
+        await message.edit(content=f"Couldn't start `{exe.name}`: {short(str(e), 500)}")
+        return
+    if snap is None:
+        await message.edit(
+            content=f"Started `{exe.name}` but no window appeared (UAC prompt? silent installer?)."
+        )
+        return
+    ctl = Controller(session, message, exe.name)
+    await ctl.show(snap)
+    asyncio.create_task(ctl.autorefresh())
+
+
+# ---------------------------------------------------------------------------------------
+# Local HTTP endpoint that notify.py (called by JDownloader) posts to
+# ---------------------------------------------------------------------------------------
+
+async def handle_new(request):
+    data = await request.json()
+    folder = Path(data["folder"])
+    if not folder.is_dir():
+        return web.json_response({"ok": False, "error": "not a folder"}, status=400)
+    asyncio.create_task(announce(folder))
+    return web.json_response({"ok": True})
+
+
+class InstallerBot(discord.Client):
+    async def setup_hook(self):
+        app = web.Application()
+        app.add_routes([web.post("/new", handle_new)])
+        runner = web.AppRunner(app)
+        await runner.setup()
+        await web.TCPSite(runner, "127.0.0.1", PORT).start()  # localhost only
+
+
+bot = InstallerBot(intents=discord.Intents.default())
+
+if __name__ == "__main__":
+    bot.run(TOKEN)
