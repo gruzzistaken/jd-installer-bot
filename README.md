@@ -7,7 +7,20 @@ checkboxes, radio options and text fields (e.g. install path). Click in Discord,
 in the installer, and the panel updates to the next page. There's also a Screenshot button
 for pages whose controls can't be read.
 
-## Setup (Windows)
+## Easiest: the Windows installer
+Download `JDInstallerBot-Setup-<version>.exe` from the [Releases](../../releases) page and run it.
+Python and every library the bot needs are bundled inside, so there is nothing else to install.
+The wizard asks for your bot token, channel ID and Discord user ID (steps 1-3 below show where to get
+them), writes the settings file, and can register the bot to start at sign-in with admin rights.
+It also puts a ready-to-paste JDownloader Event Scripter snippet (with the right path) in the install
+folder and Start menu.
+
+- Settings live in `C:\ProgramData\JDInstallerBot\config.json` (Start menu > Edit bot settings);
+  the log is `bot.log` next to it. Restart the bot after editing.
+- The installer is unsigned, so Windows SmartScreen may warn: click More info > Run anyway. Programs packaged
+  with PyInstaller are also sometimes flagged by antivirus; if that worries you, run it from source below.
+
+## Setup from source (Windows)
 1. https://discord.com/developers/applications > New Application > Bot > copy the token.
    No privileged intents are needed.
 2. OAuth2 > URL Generator: scope `bot`; permissions View Channels, Send Messages,

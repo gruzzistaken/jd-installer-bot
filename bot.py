@@ -2,7 +2,6 @@
 installer's buttons / checkboxes / text fields as Discord components so you can click through it."""
 import asyncio
 import io
-import json
 import ntpath
 import re
 import time
@@ -12,9 +11,11 @@ from pathlib import Path
 import discord
 from aiohttp import web
 
+import appconfig
 import installer_ui as ui
 
-CFG = json.loads((Path(__file__).parent / "config.json").read_text(encoding="utf-8"))
+appconfig.setup_logging()
+CFG = appconfig.load_config()
 TOKEN = CFG["token"]
 CHANNEL_ID = int(CFG["channel_id"])
 # Only these Discord users can click anything. The first one gets the @ping.

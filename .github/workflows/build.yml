@@ -1,0 +1,60 @@
+name: Build installer
+
+# Builds the Windows installer on every push so problems show up in the Actions tab.
+# Pushing a tag like v0.2.0 (or publishing a release) also attaches the installer to the release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Bundle the bot (Python and all libraries included)
+        run: >
+          pyinstaller --noconfirm --onedir --noconsole
+          --name jd-installer-bot
+          --collect-all pywinauto --collect-all comtypes
+          bot.py
+
+      - name: Bundle the JDownloader notifier
+        run: pyinstaller --noconfirm --onefile --noconsole --name jd-notify notify.py
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $v = "dev"
+          if ("${{ github.ref }}".StartsWith("refs/tags/v")) { $v = "${{ github.ref_name }}".TrimStart("v") }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer\setup.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JDInstallerBot-Setup
+          path: installer-out/*.exe
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: installer-out/*.exe
+          prerelease: true
+          generate_release_notes: true
