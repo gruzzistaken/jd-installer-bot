@@ -31,6 +31,7 @@ jobs:
           pyinstaller --noconfirm --onedir --noconsole
           --name jd-installer-bot
           --collect-all pywinauto --collect-all comtypes
+          --collect-submodules pystray --hidden-import pystray._win32
           bot.py
 
       - name: Bundle the JDownloader notifier

@@ -15,6 +15,9 @@ them), writes the settings file, and can register the bot to start at sign-in wi
 It also puts a ready-to-paste JDownloader Event Scripter snippet (with the right path) in the install
 folder and Start menu.
 
+- A tray icon (bottom-right, maybe under the ^ arrow) shows the connection status and has **Edit settings**,
+  **View log**, **Restart bot**, **Stop bot** and **Uninstall...**. Stop only lasts until the bot starts
+  again (next sign-in if you chose auto-start, or when you launch it).
 - Settings live in `C:\ProgramData\JDInstallerBot\config.json` (Start menu > Edit bot settings);
   the log is `bot.log` next to it. Restart the bot after editing.
 - The installer is unsigned, so Windows SmartScreen may warn: click More info > Run anyway. Programs packaged

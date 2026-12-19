@@ -379,10 +379,25 @@ class InstallerBot(discord.Client):
         app.add_routes([web.post("/new", handle_new)])
         runner = web.AppRunner(app)
         await runner.setup()
-        await web.TCPSite(runner, "127.0.0.1", PORT).start()  # localhost only
+        # Localhost only. Retry briefly so a "Restart bot" from the tray can take over the port
+        # from the copy that is still shutting down.
+        for attempt in range(15):
+            try:
+                await web.TCPSite(runner, "127.0.0.1", PORT).start()
+                break
+            except OSError:
+                if attempt == 14:
+                    raise
+                await asyncio.sleep(1)
 
 
 bot = InstallerBot(intents=discord.Intents.default())
 
 if __name__ == "__main__":
+    try:
+        import tray
+
+        tray.start(bot)
+    except Exception as e:  # the bot works fine without a tray icon
+        print("Tray icon unavailable:", e)
     bot.run(TOKEN)

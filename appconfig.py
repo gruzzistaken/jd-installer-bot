@@ -11,6 +11,10 @@ def _data_dir():
     return Path(os.environ.get("PROGRAMDATA", ".")) / "JDInstallerBot"
 
 
+def log_path():
+    return _data_dir() / "bot.log"
+
+
 def _candidates():
     env = os.environ.get("JD_BOT_CONFIG")
     if env:
@@ -40,7 +44,7 @@ def setup_logging():
     try:
         d = _data_dir()
         d.mkdir(parents=True, exist_ok=True)
-        log = open(d / "bot.log", "a", encoding="utf-8", buffering=1)
+        log = open(log_path(), "a", encoding="utf-8", buffering=1)
         sys.stdout = log
         sys.stderr = log
     except OSError:

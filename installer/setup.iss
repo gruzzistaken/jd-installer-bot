@@ -130,6 +130,21 @@ begin
   Result := '';
 end;
 
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    if (not UninstallSilent) and DirExists(ExpandConstant('{commonappdata}\JDInstallerBot')) then
+    begin
+      if MsgBox('Also delete your saved settings (including the bot token) and the log?',
+                mbConfirmation, MB_YESNO) = IDYES then
+      begin
+        DelTree(ExpandConstant('{commonappdata}\JDInstallerBot'), True, True, True);
+      end;
+    end;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Cfg, Root, Js, AppEsc: String;
