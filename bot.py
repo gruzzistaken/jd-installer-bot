@@ -47,6 +47,19 @@ class OwnerView(discord.ui.View):
             return False
         return True
 
+    async def on_error(self, interaction, error, item):
+        # Without this, an exception in a button handler only shows Discord's generic
+        # "This interaction failed" and a line in the log.
+        traceback.print_exception(type(error), error, error.__traceback__)
+        text = f"Something went wrong: {type(error).__name__}: {short(str(error), 300)}"
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(text, ephemeral=True)
+            else:
+                await interaction.response.send_message(text, ephemeral=True)
+        except Exception:
+            pass
+
 
 # ---------------------------------------------------------------------------------------
 # Step 1: "Run installer.exe?" / "Pick exe to run"
