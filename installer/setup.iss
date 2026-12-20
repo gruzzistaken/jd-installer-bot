@@ -173,16 +173,15 @@ begin
     // Ready-to-paste JDownloader Event Scripter snippet with this install's path filled in.
     AppEsc := ExpandConstant('{app}');
     StringChangeEx(AppEsc, '\', '\\', True);
-    Js := '// JDownloader > Settings > Extensions > Event Scripter: add TWO scripts.' + #13#10 +
-      '//' + #13#10 +
-      '// Script 1: trigger "Archive Extraction Finished" (rar/zip/7z downloads: the exe only exists after extraction)' + #13#10 +
-      'var folder = archive.getFolder();' + #13#10 +
-      'callAsync(function () {}, "' + AppEsc + '\\jd-notify.exe", folder);' + #13#10 +
-      #13#10 +
-      '// Script 2 (optional): trigger "A Download Package finished" (downloads that are a plain .exe, no archive).' + #13#10 +
-      '// Safe together with script 1: a folder holding only archives has no exe yet, so the bot stays quiet.' + #13#10 +
-      'var folder = package.getDownloadFolder();' + #13#10 +
-      'callAsync(function () {}, "' + AppEsc + '\\jd-notify.exe", folder);' + #13#10;
+    Js := '// JDownloader > Settings > Extensions > Event Scripter. Add this ONE script, then add it a second time' + #13#10 +
+      '// (or copy it) so you have one entry per trigger:' + #13#10 +
+      '//   1. trigger "Archive Extraction Finished"  (rar/zip/7z downloads: the exe only exists after extraction)' + #13#10 +
+      '//   2. trigger "A Download Package finished"  (optional: downloads that are a plain .exe)' + #13#10 +
+      '// The same code works for both triggers.' + #13#10 +
+      'var folder = null;' + #13#10 +
+      'if (typeof archive !== "undefined") { folder = archive.getFolder(); }' + #13#10 +
+      'else if (typeof package !== "undefined") { folder = package.getDownloadFolder(); }' + #13#10 +
+      'if (folder) { callAsync(function () {}, "' + AppEsc + '\\jd-notify.exe", folder); }' + #13#10;
     SaveStringToFile(ExpandConstant('{app}\jd_event_script.js'), Js, False);
   end;
 end;

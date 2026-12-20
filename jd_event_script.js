@@ -1,10 +1,9 @@
-// JDownloader > Settings > Extensions > Event Scripter: add TWO scripts.
-//
-// Script 1: trigger "Archive Extraction Finished" (for .rar/.zip/.7z downloads, the exe only exists after extraction)
-var folder = archive.getFolder();
-callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd-notify.exe", folder);
-
-// Script 2 (optional): trigger "A Download Package finished" (for downloads that are a plain .exe, no archive).
-// Safe to use together with script 1: a folder that only holds archives has no exe yet, so the bot stays quiet.
-var folder = package.getDownloadFolder();
-callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd-notify.exe", folder);
+// JDownloader > Settings > Extensions > Event Scripter. Add this ONE script, then add it a second time
+// (or copy it) so you have one entry per trigger:
+//   1. trigger "Archive Extraction Finished"  (rar/zip/7z downloads: the exe only exists after extraction)
+//   2. trigger "A Download Package finished"  (optional: downloads that are a plain .exe)
+// The same code works for both triggers.
+var folder = null;
+if (typeof archive !== "undefined") { folder = archive.getFolder(); }
+else if (typeof package !== "undefined") { folder = package.getDownloadFolder(); }
+if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd-notify.exe", folder); }

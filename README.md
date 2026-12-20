@@ -35,20 +35,18 @@ PyInstaller are sometimes flagged by antivirus too. If that worries you, run it 
 The installer puts a file with the right paths in the Start menu: **JD Installer Bot > JDownloader Event Scripter snippet**.
 
 1. In JDownloader open Settings > Extensions and install or enable **Event Scripter**.
-2. Open Event Scripter and add a script. Set the trigger to **Archive Extraction Finished** and paste:
+2. Open Event Scripter, add a script, and paste this (the same code works for both triggers):
    ```js
-   var folder = archive.getFolder();
-   callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd-notify.exe", folder);
+   var folder = null;
+   if (typeof archive !== "undefined") { folder = archive.getFolder(); }
+   else if (typeof package !== "undefined") { folder = package.getDownloadFolder(); }
+   if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd-notify.exe", folder); }
    ```
-3. Optional, for downloads that are a plain `.exe` and not an archive: add a second script with the trigger
-   **A Download Package finished** and paste:
-   ```js
-   var folder = package.getDownloadFolder();
-   callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd-notify.exe", folder);
-   ```
-4. Tick **Enabled** on each script and save. If your version has a setting that allows scripts to run external programs, turn it on.
+3. Set that script's trigger to **Archive Extraction Finished** (rar/zip/7z downloads).
+4. Optional, for downloads that are a plain `.exe`: add the same script again with the trigger **A Download Package finished**.
+5. Tick **Enabled** on each entry and save. If your version has a setting that allows scripts to run external programs, turn it on.
 
-Using both scripts is safe: a folder holding only archives has no exe yet, so the bot stays quiet until extraction finishes.
+Using both entries is safe: a folder holding only archives has no exe yet, so the bot stays quiet until extraction finishes.
 The bot searches subfolders, but it won't find the exe if you extract to a folder outside the download folder.
 
 ## Test it
