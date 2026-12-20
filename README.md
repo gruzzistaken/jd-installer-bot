@@ -43,7 +43,7 @@ The installer puts a file with the right paths in the Start menu: **JD Installer
    if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd-notify.exe", folder); }
    ```
 3. Set that script's trigger to **Archive Extraction Finished** (rar/zip/7z downloads).
-4. Optional, for downloads that are a plain `.exe`: add the same script again with the trigger **A Download Package finished**.
+4. Optional, for downloads that are a plain `.exe`: add the same script again with the trigger **Package Finished**.
 5. Tick **Enabled** on each entry and save. If your version has a setting that allows scripts to run external programs, turn it on.
 
 Using both entries is safe: a folder holding only archives has no exe yet, so the bot stays quiet until extraction finishes.
