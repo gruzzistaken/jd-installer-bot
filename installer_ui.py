@@ -8,14 +8,62 @@ import os
 import subprocess
 import time
 
-from pywinauto import Desktop
+from pywinauto import Desktop, keyboard
 
 BACKEND = "uia"
+
+# MSAA (LegacyIAccessible) roles/states. NSIS component trees and Inno Setup check lists don't support the
+# UIA Toggle pattern, but they do report their checked state this way.
+ROLE_OUTLINEITEM = 0x24
+ROLE_CHECKBUTTON = 0x2C
+ROLE_RADIOBUTTON = 0x2D
+STATE_UNAVAILABLE = 0x1
+STATE_CHECKED = 0x10
+STATE_MIXED = 0x20
 
 
 def _clean(text):
     # Installer labels use '&' for keyboard accelerators ("&Next >").
     return (text or "").replace("&", "").strip()
+
+
+def _legacy(c):
+    """(role, state) from MSAA, or None if unavailable."""
+    try:
+        p = c.legacy_properties()
+        return int(p.get("Role", 0)), int(p.get("State", 0))
+    except Exception:
+        return None
+
+
+def read_check(c, ct):
+    """Classify a checkbox-like control. Returns (kind, checked, partial, enabled) or None if it isn't one."""
+    try:
+        s = c.iface_toggle.CurrentToggleState  # 0 off, 1 on, 2 indeterminate
+        return ("check", s == 1, s == 2, True)
+    except Exception:
+        pass
+    legacy = _legacy(c)
+    if legacy is None:
+        return ("check", False, False, True) if ct == "CheckBox" else None
+    role, st = legacy
+    if role == ROLE_RADIOBUTTON:
+        kind = "radio"
+    elif role == ROLE_CHECKBUTTON or ct == "CheckBox" or (ct == "TreeItem" and role == ROLE_OUTLINEITEM):
+        kind = "check"
+    else:
+        return None
+    return (kind, bool(st & STATE_CHECKED), bool(st & STATE_MIXED), not (st & STATE_UNAVAILABLE))
+
+
+def is_checked(c):
+    """Live checked state, or None if it can't be read."""
+    try:
+        return c.iface_toggle.CurrentToggleState == 1
+    except Exception:
+        pass
+    legacy = _legacy(c)
+    return None if legacy is None else bool(legacy[1] & STATE_CHECKED)
 
 
 class Item:
@@ -96,6 +144,7 @@ class InstallerSession:
         self.current = win
 
         items, texts, progress = [], [], None
+        saw_tree = False
         try:
             children = win.children()
         except Exception:
@@ -118,13 +167,14 @@ class InstallerSession:
                     if ct == "Button":
                         items.append(Item("button", txt, c, enabled))
                     elif ct in ("CheckBox", "ListItem", "TreeItem", "DataItem"):
-                        try:
-                            state = c.iface_toggle.CurrentToggleState
-                        except Exception:
-                            if ct != "CheckBox":
-                                continue
-                            state = 0
-                        items.append(Item("check", txt, c, enabled, checked=(state == 1)))
+                        r = read_check(c, ct)
+                        if r is None:
+                            continue
+                        kind, checked, partial, en = r
+                        items.append(Item(kind, txt + (" (partial)" if partial else ""), c,
+                                          enabled and en, checked=checked))
+                    elif ct == "Tree":
+                        saw_tree = True
                     elif ct == "RadioButton":
                         try:
                             sel = bool(c.iface_selection_item.CurrentIsSelected)
@@ -155,6 +205,10 @@ class InstallerSession:
                             pass
                 except Exception:
                     continue
+
+        if saw_tree and not any(i.kind in ("check", "radio") for i in items):
+            texts.append("(A list of options is on this page but its items couldn't be read. "
+                         "Press Screenshot to see it.)")
 
         button_texts = {i.text for i in items if i.kind != "edit"}
         seen, clean_texts = set(), []
@@ -189,14 +243,35 @@ class InstallerSession:
         except Exception:
             w.click_input()
 
+    def _toggle(self, w):
+        try:
+            w.iface_toggle.Toggle()
+            return
+        except Exception:
+            pass
+        # Tree/list checkboxes (NSIS components, Inno check lists): focus the row and press Space.
+        try:
+            self.current.set_focus()
+        except Exception:
+            pass
+        try:
+            w.iface_legacy_iaccessible.Select(3)  # SELFLAG_TAKEFOCUS | SELFLAG_TAKESELECTION
+        except Exception:
+            w.click_input()
+        keyboard.send_keys("{SPACE}")
+        time.sleep(0.3)
+
     def set_checks(self, wanted):
         for idx, want in wanted.items():
             item = self.items[idx]
-            if item.enabled and item.checked != want:
-                try:
-                    item.w.iface_toggle.Toggle()
-                except Exception:
-                    item.w.click_input()
+            if not item.enabled:
+                continue
+            # Re-read the live state: toggling a group in a tree also changes its children.
+            current = is_checked(item.w)
+            if current is None:
+                current = item.checked
+            if current != want:
+                self._toggle(item.w)
 
     def choose_radio(self, idx):
         w = self.items[idx].w
