@@ -294,7 +294,7 @@ class Controller:
             old, self.view = self.view, new_view
             self.sig = signature(snap, self.session.items)
             print(f"page: {snap['title']!r} progress={snap['progress']} items="
-                  f"{[(i.kind, i.text, i.enabled, i.checked) for i in self.session.items]}")
+                  f"{[(i.kind, i.text, i.enabled, i.checked) + ((i.raw,) if i.raw is not None else ()) for i in self.session.items]}")
             await self.message.edit(content=None, embed=build_embed(self.name, snap), view=new_view)
             if old:
                 old.stop()

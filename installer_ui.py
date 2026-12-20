@@ -3,6 +3,7 @@
 All pywinauto calls must happen on ONE thread (COM apartments); bot.py guarantees that
 by funnelling everything through a single-worker executor.
 """
+import ctypes
 import io
 import os
 import subprocess
@@ -20,6 +21,66 @@ ROLE_RADIOBUTTON = 0x2D
 STATE_UNAVAILABLE = 0x1
 STATE_CHECKED = 0x10
 STATE_MIXED = 0x20
+
+# Native tree view messages. NSIS draws its component checkboxes as custom "state images", which
+# accessibility APIs don't interpret, so the state is read straight from the tree control.
+TVM_GETNEXTITEM = 0x110A
+TVM_GETITEMSTATE = 0x1127
+TVGN_ROOT = 0
+TVGN_NEXTVISIBLE = 6
+TVIS_STATEIMAGEMASK = 0xF000
+# NSIS check bitmap order: 1 not checked, 2 checked, 3 greyed (partial), 4 unchecked read-only,
+# 5 checked read-only. 0 means the item has no checkbox at all.
+STATE_CHECKED_IMAGES = (2, 5)
+STATE_READONLY_IMAGES = (4, 5)
+STATE_PARTIAL_IMAGE = 3
+
+
+def tree_state_images(hwnd, limit=1000):
+    """State-image index of every visible item in a native tree view, in display order."""
+    send = ctypes.windll.user32.SendMessageW
+    send.restype = ctypes.c_ssize_t
+    send.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    states = []
+    h = send(hwnd, TVM_GETNEXTITEM, TVGN_ROOT, 0)
+    while h and len(states) < limit:
+        st = send(hwnd, TVM_GETITEMSTATE, h, TVIS_STATEIMAGEMASK)
+        states.append((st & TVIS_STATEIMAGEMASK) >> 12)
+        h = send(hwnd, TVM_GETNEXTITEM, TVGN_NEXTVISIBLE, h)
+    return states
+
+
+def apply_tree_states(trees, items):
+    """Correct tree-item checkboxes using the tree control's real state images.
+
+    trees: list of (tree_wrapper, [Item, ...]) in display order. Trees whose items have no
+    checkbox at all (a plain folder tree, say) are removed from the item list."""
+    for tree, titems in trees:
+        if not titems:
+            continue
+        try:
+            hwnd = tree.element_info.handle
+            states = tree_state_images(hwnd) if hwnd else None
+        except Exception:
+            states = None
+        if not states:
+            continue  # couldn't read it: keep the accessibility-based guess
+        if len(states) != len(titems):
+            print(f"tree: {len(titems)} items from UI Automation but {len(states)} from the control; "
+                  "leaving states as read")
+            continue
+        if not any(states):
+            for it in titems:
+                items.remove(it)
+            continue
+        for n, (it, st) in enumerate(zip(titems, states)):
+            it.tree = (hwnd, n)
+            it.raw = st
+            it.checked = st in STATE_CHECKED_IMAGES
+            if st in STATE_READONLY_IMAGES:
+                it.enabled = False
+            if st == STATE_PARTIAL_IMAGE and not it.text.endswith("(partial)"):
+                it.text += " (partial)"
 
 
 def _clean(text):
@@ -93,13 +154,16 @@ class Item:
         self.enabled = enabled
         self.checked = checked
         self.value = value
+        self.tree = None          # (tree hwnd, index) when the state comes from a native tree view
+        self.raw = None           # raw state image index, for the log
 
 
 class InstallerSession:
     def __init__(self, exe):
         self.exe = exe
         self.baseline = set()     # window handles that existed before launch
-        self.main = None          # handle of the installer's main window
+        self.root_pid = None      # the process we launched
+        self.main_pid = None      # the process whose window we're currently showing
         self.current = None       # window we're currently showing (main or a dialog on top of it)
         self.items = []
 
@@ -108,7 +172,7 @@ class InstallerSession:
     def launch(self):
         self.baseline = {w.handle for w in Desktop(backend=BACKEND).windows()}
         try:
-            subprocess.Popen([self.exe], cwd=os.path.dirname(self.exe))
+            self.root_pid = subprocess.Popen([self.exe], cwd=os.path.dirname(self.exe)).pid
         except OSError as e:
             if getattr(e, "winerror", None) == 740:
                 raise RuntimeError(
@@ -136,21 +200,46 @@ class InstallerSession:
                 pass
         return out
 
+    def _pid_tree(self):
+        """The launched installer's process plus everything it started (children, grandchildren...).
+        Only windows from these processes are ever shown or clicked: an unrelated window that happens
+        to open (File Explorer, another app) must never end up in the Discord panel."""
+        pids = {self.root_pid} if self.root_pid else set()
+        try:
+            import psutil
+
+            kids = {}
+            for p in psutil.process_iter(["pid", "ppid"]):
+                kids.setdefault(p.info["ppid"], []).append(p.info["pid"])
+            stack = list(pids)
+            while stack:
+                for k in kids.get(stack.pop(), []):
+                    if k not in pids:
+                        pids.add(k)
+                        stack.append(k)
+        except Exception:
+            pass
+        return pids
+
     def _pick(self):
-        """Returns the window to show: the topmost window of the installer's process
-        (so a 'Cancel setup?' dialog on top of the wizard is picked up)."""
-        wins = self._top_level()
-        if self.main is not None:
-            main = [w for w in wins if w.handle == self.main]
-            if main:
-                pid = main[0].element_info.process_id
-                same = [w for w in wins if w.element_info.process_id == pid]
-                return same[0] if same else main[0]
-            self.main = None  # the wizard window went away; look for a replacement
-        if wins:
-            self.main = wins[0].handle
-            return wins[0]
-        return None
+        """Returns the window to show: the topmost window of the installer's main process (so a
+        'Cancel setup?' dialog on top of the wizard is picked up), or None if it has none."""
+        pids = self._pid_tree()
+        wins = []
+        for w in self._top_level():
+            try:
+                if w.element_info.process_id in pids:
+                    wins.append(w)
+            except Exception:
+                pass
+        if not wins:
+            return None
+        if self.main_pid is not None:
+            mine = [w for w in wins if w.element_info.process_id == self.main_pid]
+            if mine:
+                return mine[0]
+        self.main_pid = wins[0].element_info.process_id
+        return wins[0]
 
     # ---- reading the UI --------------------------------------------------------------
 
@@ -164,6 +253,7 @@ class InstallerSession:
 
         items, texts, progress = [], [], None
         saw_tree = False
+        trees, current_tree = [], None
         try:
             children = win.children()
         except Exception:
@@ -192,10 +282,15 @@ class InstallerSession:
                         if r is None:
                             continue
                         kind, checked, partial, en = r
-                        items.append(Item(kind, txt + (" (partial)" if partial else ""), c,
-                                          enabled and en, checked=checked))
+                        item = Item(kind, txt + (" (partial)" if partial else ""), c,
+                                    enabled and en, checked=checked)
+                        items.append(item)
+                        if ct == "TreeItem" and current_tree is not None:
+                            current_tree[1].append(item)
                     elif ct == "Tree":
                         saw_tree = True
+                        current_tree = (c, [])
+                        trees.append(current_tree)
                     elif ct == "RadioButton":
                         try:
                             sel = bool(c.iface_selection_item.CurrentIsSelected)
@@ -226,6 +321,8 @@ class InstallerSession:
                             pass
                 except Exception:
                     continue
+
+        apply_tree_states(trees, items)
 
         if saw_tree and not any(i.kind in ("check", "radio") for i in items):
             texts.append("(A list of options is on this page but its items couldn't be read. "
@@ -291,6 +388,18 @@ class InstallerSession:
         if same_button:
             w.click_input()
 
+    def _live_checked(self, item):
+        if item.tree is not None:
+            hwnd, n = item.tree
+            try:
+                states = tree_state_images(hwnd)
+                if n < len(states):
+                    return states[n] in STATE_CHECKED_IMAGES
+            except Exception:
+                pass
+        live = is_checked(item.w)
+        return item.checked if live is None else live
+
     def _toggle(self, w):
         try:
             w.iface_toggle.Toggle()
@@ -315,11 +424,10 @@ class InstallerSession:
             if not item.enabled:
                 continue
             # Re-read the live state: toggling a group in a tree also changes its children.
-            current = is_checked(item.w)
-            if current is None:
-                current = item.checked
+            current = self._live_checked(item)
             if current != want:
                 self._toggle(item.w)
+                print(f"toggle: {item.text!r} wanted={want} was={current} now={self._live_checked(item)}")
 
     def choose_radio(self, idx):
         w = self.items[idx].w
