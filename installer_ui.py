@@ -27,6 +27,25 @@ def _clean(text):
     return (text or "").replace("&", "").strip()
 
 
+# Scroll bars expose their arrows and page areas as buttons ("Column left", "Page right", "Line down"...).
+# They're not part of the installer's own UI, so they're hidden from the Discord panel.
+_SCROLL_PARTS = {
+    "column left", "column right", "page left", "page right",
+    "line up", "line down", "page up", "page down",
+    "scroll left", "scroll right", "scroll up", "scroll down",
+}
+
+
+def is_scrollbar_part(c, name):
+    if (name or "").strip().lower() in _SCROLL_PARTS:
+        return True
+    try:
+        parent = c.element_info.parent
+        return parent is not None and parent.control_type == "ScrollBar"
+    except Exception:
+        return False
+
+
 def _legacy(c):
     """(role, state) from MSAA, or None if unavailable."""
     try:
@@ -165,6 +184,8 @@ class InstallerSession:
                     enabled = c.is_enabled()
 
                     if ct == "Button":
+                        if is_scrollbar_part(c, txt):
+                            continue
                         items.append(Item("button", txt, c, enabled))
                     elif ct in ("CheckBox", "ListItem", "TreeItem", "DataItem"):
                         r = read_check(c, ct)
