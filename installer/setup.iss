@@ -46,7 +46,9 @@ Name: "{group}\Uninstall JD Installer Bot"; Filename: "{uninstallexe}"
 
 [Run]
 Filename: "schtasks.exe"; Parameters: "/Create /TN ""JD Installer Bot"" /TR ""\""{app}\jd-installer-bot.exe\"""" /SC ONLOGON /RL HIGHEST /F"; Flags: runhidden; Tasks: autostart
-Filename: "{app}\jd-installer-bot.exe"; Description: "Start the bot now"; Flags: nowait postinstall skipifsilent
+; runascurrentuser: by default a postinstall program is started as the original, non-elevated user, which
+; fails with "requires elevation" because the bot needs admin rights. The installer is already elevated.
+Filename: "{app}\jd-installer-bot.exe"; Description: "Start the bot now"; Flags: nowait postinstall skipifsilent runascurrentuser
 
 [UninstallRun]
 Filename: "schtasks.exe"; Parameters: "/Delete /TN ""JD Installer Bot"" /F"; Flags: runhidden; RunOnceId: "DeleteTask"
