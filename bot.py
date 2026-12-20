@@ -5,6 +5,7 @@ import io
 import ntpath
 import re
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -276,6 +277,8 @@ class Controller:
             new_view = Panel(self)
             old, self.view = self.view, new_view
             self.sig = signature(snap, self.session.items)
+            print(f"page: {snap['title']!r} progress={snap['progress']} items="
+                  f"{[(i.kind, i.text, i.enabled, i.checked) for i in self.session.items]}")
             await self.message.edit(content=None, embed=build_embed(self.name, snap), view=new_view)
             if old:
                 old.stop()
@@ -290,9 +293,12 @@ class Controller:
     async def act(self, interaction, fn, *args):
         await interaction.response.defer()
         try:
+            print(f"action: {getattr(fn, '__name__', fn)} args={args!r}")
             await run(fn, *args)
         except Exception as e:
-            await interaction.followup.send(f"Action failed: {short(str(e), 300)}", ephemeral=True)
+            traceback.print_exc()
+            await interaction.followup.send(
+                f"Action failed: {type(e).__name__}: {short(str(e), 300)}", ephemeral=True)
         snap = await run(self.session.settle)
         if snap is None:
             await self.finish("Installer window closed — probably finished ✅")
@@ -348,7 +354,8 @@ async def start_installer(message, exe: Path):
         await run(session.launch)
         snap = await run(session.wait_for_window, 45)
     except Exception as e:
-        await message.edit(content=f"Couldn't start `{exe.name}`: {short(str(e), 500)}")
+        traceback.print_exc()
+        await message.edit(content=f"Couldn't start `{exe.name}`: {type(e).__name__}: {short(str(e), 500)}")
         return
     if snap is None:
         await message.edit(
