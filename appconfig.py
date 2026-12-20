@@ -33,8 +33,50 @@ def find_config():
     raise FileNotFoundError("config.json not found. Looked in: " + "; ".join(tried))
 
 
+def _has_control_chars(cfg):
+    # "C:\\temp\\new" written with single backslashes is valid JSON, but means TAB and NEWLINE.
+    return any(isinstance(v, str) and any(ord(ch) < 32 for ch in v) for v in cfg.values())
+
+
 def load_config():
-    return json.loads(find_config().read_text(encoding="utf-8"))
+    path = find_config()
+    text = path.read_text(encoding="utf-8-sig")  # also tolerates a BOM added by some editors
+    cfg, error = None, None
+    try:
+        cfg = json.loads(text)
+    except json.JSONDecodeError as e:
+        error = e
+    if error is not None or _has_control_chars(cfg):
+        # The usual mistake: a Windows path like "C:\Games" (JSON needs "C:\\Games" or "C:/Games").
+        try:
+            cfg = json.loads(text.replace("\\", "\\\\"))
+            print(f"Note: {path} has single backslashes; reading them literally. "
+                  "Write C:\\\\Games or C:/Games to avoid this.")
+        except json.JSONDecodeError:
+            if error is not None:
+                raise ValueError(
+                    f"{path} isn't valid JSON: {error.msg} (line {error.lineno}, column {error.colno}).\n\n"
+                    "Check for a missing quote or comma. Backslashes in paths must be doubled (C:\\\\Games) "
+                    "or written as forward slashes (C:/Games)."
+                ) from None
+    for key in ("token", "channel_id"):
+        if not str(cfg.get(key, "")).strip():
+            raise ValueError(f"'{key}' is missing or empty in {path}.")
+    if not (cfg.get("user_ids") or cfg.get("user_id")):
+        raise ValueError(f"'user_ids' is missing or empty in {path}.")
+    return cfg
+
+
+def fatal(message):
+    """Log a startup problem and, in the packaged exe, show it in a box instead of a Python traceback."""
+    print("FATAL:", message)
+    if FROZEN:
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(0, message, "JD Installer Bot", 0x10)
+        except Exception:
+            pass
+    raise SystemExit(1)
 
 
 def setup_logging():

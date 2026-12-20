@@ -18,6 +18,9 @@ folder and Start menu.
 - A tray icon (bottom-right, maybe under the ^ arrow) shows the connection status and has **Edit settings**,
   **View log**, **Restart bot**, **Stop bot** and **Uninstall...**. Stop only lasts until the bot starts
   again (next sign-in if you chose auto-start, or when you launch it).
+- Start it from the Start menu (**JD Installer Bot**); it asks for admin rights so it can drive installers.
+- In `config.json`, Windows paths need doubled backslashes (`"C:\\Games"`) or forward slashes (`"C:/Games"`).
+  The bot forgives single backslashes, and shows a message box instead of crashing if the file is broken.
 - Settings live in `C:\ProgramData\JDInstallerBot\config.json` (Start menu > Edit bot settings);
   the log is `bot.log` next to it. Restart the bot after editing.
 - The installer is unsigned, so Windows SmartScreen may warn: click More info > Run anyway. Programs packaged

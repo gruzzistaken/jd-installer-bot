@@ -28,7 +28,7 @@ jobs:
 
       - name: Bundle the bot (Python and all libraries included)
         run: >
-          pyinstaller --noconfirm --onedir --noconsole
+          pyinstaller --noconfirm --onedir --noconsole --uac-admin
           --name jd-installer-bot
           --collect-all pywinauto --collect-all comtypes
           --collect-submodules pystray --hidden-import pystray._win32

@@ -14,6 +14,7 @@ AppPublisher=Gruzz
 DefaultDirName={autopf}\JD Installer Bot
 DefaultGroupName=JD Installer Bot
 DisableProgramGroupPage=yes
+; (the Start menu folder is still created; this just skips the wizard page asking about it)
 PrivilegesRequired=admin
 ArchitecturesInstallIn64BitMode=x64
 OutputDir=..\installer-out
@@ -36,6 +37,8 @@ Name: "{commonappdata}\JDInstallerBot"; Permissions: users-modify
 Name: "autostart"; Description: "Start the bot automatically when I sign in (runs as administrator)"
 
 [Icons]
+; The exe asks for admin rights itself (UAC prompt), so this works with a normal double-click.
+Name: "{group}\JD Installer Bot"; Filename: "{app}\jd-installer-bot.exe"
 Name: "{group}\Edit bot settings"; Filename: "notepad.exe"; Parameters: """{commonappdata}\JDInstallerBot\config.json"""
 Name: "{group}\View bot log"; Filename: "notepad.exe"; Parameters: """{commonappdata}\JDInstallerBot\bot.log"""
 Name: "{group}\JDownloader Event Scripter snippet"; Filename: "notepad.exe"; Parameters: """{app}\jd_event_script.js"""

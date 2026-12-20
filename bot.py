@@ -16,7 +16,10 @@ import appconfig
 import installer_ui as ui
 
 appconfig.setup_logging()
-CFG = appconfig.load_config()
+try:
+    CFG = appconfig.load_config()
+except Exception as e:
+    appconfig.fatal(f"Couldn't read the settings file.\n\n{e}")
 TOKEN = CFG["token"]
 CHANNEL_ID = int(CFG["channel_id"])
 # Only these Discord users can click anything. The first one gets the @ping.
@@ -24,7 +27,7 @@ USER_IDS = [int(x) for x in (CFG.get("user_ids") or [CFG["user_id"]])]
 USER_ID = USER_IDS[0]
 PORT = int(CFG.get("port", 8765))
 # "Install to ..." button puts the installer's default folder name under this root.
-INSTALL_ROOT = CFG.get("default_install_root", "C:\\Games")
+INSTALL_ROOT = ntpath.normpath(CFG.get("default_install_root") or "C:\\Games")
 PATH_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")  # looks like C:\... or \\server\...
 
 # pywinauto/COM must stay on a single thread.
