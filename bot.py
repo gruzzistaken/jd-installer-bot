@@ -28,6 +28,9 @@ USER_ID = USER_IDS[0]
 PORT = int(CFG.get("port", 8765))
 # "Install to ..." button puts the installer's default folder name under this root.
 INSTALL_ROOT = ntpath.normpath(CFG.get("default_install_root") or "C:\\Games")
+# Remove the bot's message from the channel a little while after the installer finishes (or is skipped/stopped).
+DELETE_WHEN_DONE = bool(CFG.get("delete_when_done", True))
+DELETE_DELAY = float(CFG.get("delete_delay_seconds", 15))
 PATH_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")  # looks like C:\... or \\server\...
 
 # pywinauto/COM must stay on a single thread.
@@ -111,9 +114,25 @@ class PickView(OwnerView):
 
         async def on_skip(interaction):
             await interaction.response.edit_message(content="Skipped.", view=None)
+            schedule_cleanup(interaction.message)
 
         skip.callback = on_skip
         self.add_item(skip)
+
+
+def schedule_cleanup(message):
+    """Delete the message after a short delay so the final status can still be read."""
+    if not DELETE_WHEN_DONE:
+        return
+
+    async def _go():
+        await asyncio.sleep(DELETE_DELAY)
+        try:
+            await message.delete()
+        except Exception as e:
+            print(f"cleanup: couldn't delete message: {type(e).__name__}: {e}")
+
+    asyncio.create_task(_go())
 
 
 async def announce(folder: Path):
@@ -301,10 +320,13 @@ class Controller:
 
     async def finish(self, text):
         async with self.lock:
+            first = not self.done
             self.done = True
             if self.view:
                 self.view.stop()
             await self.message.edit(content=text, embed=None, view=None)
+        if first:
+            schedule_cleanup(self.message)
 
     async def act(self, interaction, fn, *args):
         await interaction.response.defer()

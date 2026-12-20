@@ -50,6 +50,8 @@ On a page with an install-path field you get:
   default folder name (the last part of its suggested path) and moves it under your root.
 Change the root with `default_install_root` in `config.json`.
 
+The bot deletes its message from the channel 15 seconds after the installer finishes, is stopped or is skipped, so the channel stays tidy. Set `"delete_when_done": false` to keep them, or change `delete_delay_seconds`.
+
 ## Safety
 - Only the Discord user IDs in `config.json` can click anything. Whoever is listed can run programs
   on this PC, so list only people you trust.
