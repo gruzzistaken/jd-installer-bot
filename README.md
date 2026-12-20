@@ -41,7 +41,7 @@ folder and Start menu.
    ask for admin would otherwise show a UAC prompt, which can't be clicked remotely.
    For autostart: Task Scheduler > trigger "At log on" > "Run with highest privileges".
 7. Test without JDownloader: `python notify.py "D:\Downloads\SomeFolderWithAnExe"`
-8. In JDownloader, add `jd_event_script.js` to the Event Scripter extension (fix the paths).
+8. In JDownloader, add the two scripts from `jd_event_script.js` to the Event Scripter extension (fix the paths): one on **Archive Extraction Finished** (rar/zip downloads), and optionally one on **A Download Package finished** (plain .exe downloads).
 
 ## Install location
 On a page with an install-path field you get:

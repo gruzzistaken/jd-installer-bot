@@ -173,8 +173,14 @@ begin
     // Ready-to-paste JDownloader Event Scripter snippet with this install's path filled in.
     AppEsc := ExpandConstant('{app}');
     StringChangeEx(AppEsc, '\', '\\', True);
-    Js := '// JDownloader > Settings > Extensions > Event Scripter: add a script, pick the trigger for a' + #13#10 +
-      '// finished download package (e.g. "A Download Package finished"), and paste this in.' + #13#10 +
+    Js := '// JDownloader > Settings > Extensions > Event Scripter: add TWO scripts.' + #13#10 +
+      '//' + #13#10 +
+      '// Script 1: trigger "Archive Extraction Finished" (rar/zip/7z downloads: the exe only exists after extraction)' + #13#10 +
+      'var folder = archive.getFolder();' + #13#10 +
+      'callAsync(function () {}, "' + AppEsc + '\\jd-notify.exe", folder);' + #13#10 +
+      #13#10 +
+      '// Script 2 (optional): trigger "A Download Package finished" (downloads that are a plain .exe, no archive).' + #13#10 +
+      '// Safe together with script 1: a folder holding only archives has no exe yet, so the bot stays quiet.' + #13#10 +
       'var folder = package.getDownloadFolder();' + #13#10 +
       'callAsync(function () {}, "' + AppEsc + '\\jd-notify.exe", folder);' + #13#10;
     SaveStringToFile(ExpandConstant('{app}\jd_event_script.js'), Js, False);
