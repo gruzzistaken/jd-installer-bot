@@ -344,6 +344,7 @@ class Controller:
     async def autorefresh(self):
         """Keeps the panel current during progress pages without you pressing refresh."""
         misses = 0
+        fails = 0
         while not self.done:
             await asyncio.sleep(5)
             if self.done:
@@ -351,6 +352,10 @@ class Controller:
             try:
                 snap = await run(self.session.refresh)
             except Exception:
+                fails += 1
+                if fails <= 3:  # don't flood the log every 5 s
+                    print("autorefresh: reading the installer failed")
+                    traceback.print_exc()
                 continue
             if snap is None:
                 misses += 1
@@ -360,7 +365,11 @@ class Controller:
                 continue
             misses = 0
             if signature(snap, self.session.items) != self.sig:
-                await self.show(snap)
+                try:
+                    await self.show(snap)
+                except Exception:
+                    print("autorefresh: couldn't update the Discord panel")
+                    traceback.print_exc()
 
 
 async def start_installer(message, exe: Path):

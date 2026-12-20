@@ -257,11 +257,38 @@ class InstallerSession:
 
     # ---- actions ---------------------------------------------------------------------
 
+    def _fingerprint(self):
+        """What the page looks like right now (None if the installer window is gone)."""
+        snap = self.refresh()
+        if snap is None:
+            return None
+        return (snap["title"], tuple(snap["texts"]),
+                tuple((i.kind, i.text, i.enabled, i.checked, i.value) for i in self.items))
+
     def press(self, idx):
-        w = self.items[idx].w
+        item = self.items[idx]
+        w = item.w
+        before = self._fingerprint()
         try:
             w.iface_invoke.Invoke()
         except Exception:
+            w.click_input()
+            return
+        # Some installers' buttons accept Invoke without doing anything. Give the page up to ~2.5 s
+        # to react; if it doesn't, fall back to a real mouse click.
+        for _ in range(5):
+            time.sleep(0.5)
+            after = self._fingerprint()
+            if after is None or after != before:
+                return  # window gone or page changed: the click worked
+        # Only click if it's still the same, enabled button (a late page change could put another
+        # button, such as Close, under the same spot).
+        try:
+            same_button = _clean(w.window_text()) == item.text and w.is_enabled() and w.is_visible()
+        except Exception:
+            same_button = False
+        print(f"press: no change after Invoke on {item.text!r}; real click: {same_button}")
+        if same_button:
             w.click_input()
 
     def _toggle(self, w):
