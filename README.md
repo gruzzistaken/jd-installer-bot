@@ -1,64 +1,106 @@
-# JD installer bot
+# JD Installer Bot
 
-After JDownloader finishes a package, the bot posts (and pings you) in a channel of your private server:
-"Run `setup.exe`?" (or a dropdown "Pick exe to run" if there are several). Once you pick one,
-it launches the installer and mirrors the current wizard page: text, buttons (Next/Install/...),
-checkboxes, radio options and text fields (e.g. install path). Click in Discord, the bot clicks
-in the installer, and the panel updates to the next page. There's also a Screenshot button
-for pages whose controls can't be read.
+Control installers from Discord. When JDownloader finishes a download, the bot pings you in your own private
+Discord server: **"Run `setup.exe`?"** (or **"Pick exe to run"** if the download has several). Press the button and it
+launches the installer, then shows every wizard page in Discord as buttons, checkboxes, radio options and text
+fields. You click in Discord, the bot clicks in the installer, and the message updates to the next page.
 
-## Easiest: the Windows installer
-Download `JDInstallerBot-Setup-<version>.exe` from the [Releases](../../releases) page and run it.
-Python and every library the bot needs are bundled inside, so there is nothing else to install.
-The wizard asks for your bot token, channel ID and Discord user ID (steps 1-3 below show where to get
-them), writes the settings file, and can register the bot to start at sign-in with admin rights.
-It also puts a ready-to-paste JDownloader Event Scripter snippet (with the right path) in the install
-folder and Start menu.
+## What it does
+- **Asks first.** Nothing runs until you press the button. Only the Discord users you list can click anything.
+- **Works with archives.** It triggers after JDownloader *extracts* a download, so installers inside rar/zip/7z files are found.
+- **Mirrors the installer.** Buttons (Next, Install, ...), checkboxes, radio buttons, component trees and text fields.
+  A **Screenshot** button covers pages that can't be read.
+- **Picks the install folder.** Type any path (✏️), or press the green **Install to C:\Games\<default folder name>** button.
+- **Cleans up.** The bot deletes its message 15 seconds after the installer finishes, is stopped or is skipped.
+- **Tray icon.** Shows the connection status, with Edit settings, View log, Restart, Stop and Uninstall.
+- **One-file installer.** Python and every library are bundled, so there is nothing else to install.
 
-- A tray icon (bottom-right, maybe under the ^ arrow) shows the connection status and has **Edit settings**,
-  **View log**, **Restart bot**, **Stop bot** and **Uninstall...**. Stop only lasts until the bot starts
-  again (next sign-in if you chose auto-start, or when you launch it).
-- Start it from the Start menu (**JD Installer Bot**); it asks for admin rights so it can drive installers.
-- In `config.json`, Windows paths need doubled backslashes (`"C:\\Games"`) or forward slashes (`"C:/Games"`).
-  The bot forgives single backslashes, and shows a message box instead of crashing if the file is broken.
-- Settings live in `C:\ProgramData\JDInstallerBot\config.json` (Start menu > Edit bot settings);
-  the log is `bot.log` next to it. Restart the bot after editing.
-- The installer is unsigned, so Windows SmartScreen may warn: click More info > Run anyway. Programs packaged
-  with PyInstaller are also sometimes flagged by antivirus; if that worries you, run it from source below.
+## Install (Windows)
+1. **Create the bot.** Go to <https://discord.com/developers/applications> and choose New Application > Bot.
+   Copy the **token**. No privileged intents are needed.
+2. **Add it to your server.** In the same page go to OAuth2 > URL Generator, tick the scope `bot`, and tick the permissions
+   View Channels, Send Messages, Embed Links and Attach Files. Open the generated URL and add the bot to your private server.
+3. **Copy two IDs.** In Discord turn on Settings > Advanced > Developer Mode. Right-click the channel you want the bot to use and
+   choose Copy ID. Then right-click your own name and choose Copy ID.
+4. **Run the installer.** Download `JDInstallerBot-Setup-<version>.exe` from the [Releases](../../releases) page
+   (**Latest build** has the newest changes; numbered releases are the stable ones). The wizard asks for the token, channel ID and your
+   user ID. Leave **Start the bot now** ticked on the last page. A tray icon appears (bottom right, maybe under the ^ arrow).
+5. **Connect JDownloader.** See the next section.
+6. **Try it** with the checks under *Test it*.
 
-## Setup from source (Windows)
-1. https://discord.com/developers/applications > New Application > Bot > copy the token.
-   No privileged intents are needed.
-2. OAuth2 > URL Generator: scope `bot`; permissions View Channels, Send Messages,
-   Embed Links, Attach Files. Open the URL and add the bot to your private server.
-3. Discord > Settings > Advanced > Developer Mode on. Right-click the channel and your own
-   name > Copy ID.
-4. Copy `config.example.json` to `config.json` and fill it in. Put your own bot token and
-   Discord user ID in it (`user_ids` can list several people who may click). Everyone who uses
-   this runs their own bot; never share or commit your token. `config.json` is git-ignored.
-5. `pip install -r requirements.txt`
-6. **Run the bot as administrator** (`python bot.py` from an admin terminal). Installers that
-   ask for admin would otherwise show a UAC prompt, which can't be clicked remotely.
-   For autostart: Task Scheduler > trigger "At log on" > "Run with highest privileges".
-7. Test without JDownloader: `python notify.py "D:\Downloads\SomeFolderWithAnExe"`
-8. In JDownloader, add the two scripts from `jd_event_script.js` to the Event Scripter extension (fix the paths): one on **Archive Extraction Finished** (rar/zip downloads), and optionally one on **A Download Package finished** (plain .exe downloads).
+Windows SmartScreen may warn because the installer is unsigned: choose More info > Run anyway. Programs packaged with
+PyInstaller are sometimes flagged by antivirus too. If that worries you, run it from source (below).
 
-## Install location
-On a page with an install-path field you get:
-- a ✏️ button showing the current path; click it to type any path you want, and
-- a green **📁 Install to C:\Games\<default folder name>** button, which keeps the installer's own
-  default folder name (the last part of its suggested path) and moves it under your root.
-Change the root with `default_install_root` in `config.json`.
+## Connect JDownloader
+The installer puts a file with the right paths in the Start menu: **JD Installer Bot > JDownloader Event Scripter snippet**.
 
-The bot deletes its message from the channel 15 seconds after the installer finishes, is stopped or is skipped, so the channel stays tidy. Set `"delete_when_done": false` to keep them, or change `delete_delay_seconds`.
+1. In JDownloader open Settings > Extensions and install or enable **Event Scripter**.
+2. Open Event Scripter and add a script. Set the trigger to **Archive Extraction Finished** and paste:
+   ```js
+   var folder = archive.getFolder();
+   callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd-notify.exe", folder);
+   ```
+3. Optional, for downloads that are a plain `.exe` and not an archive: add a second script with the trigger
+   **A Download Package finished** and paste:
+   ```js
+   var folder = package.getDownloadFolder();
+   callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd-notify.exe", folder);
+   ```
+4. Tick **Enabled** on each script and save. If your version has a setting that allows scripts to run external programs, turn it on.
+
+Using both scripts is safe: a folder holding only archives has no exe yet, so the bot stays quiet until extraction finishes.
+The bot searches subfolders, but it won't find the exe if you extract to a folder outside the download folder.
+
+## Test it
+With the bot running, run this in PowerShell (use a folder that contains an exe):
+```powershell
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8765/new' -ContentType 'application/json' -Body '{"folder":"C:\\path\\to\\folder"}'
+```
+A message should appear in your channel. To test the same path JDownloader uses, run
+`jd-notify.exe "C:\path\to\folder"`. If it fails, the reason is in `C:\ProgramData\JDInstallerBot\notify.log`.
+
+## Settings
+They live in `C:\ProgramData\JDInstallerBot\config.json` (tray icon > Edit settings, or Start menu). Restart the bot after editing.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `token` | Your bot token. Keep it private. | |
+| `channel_id` | Channel the bot posts in. | |
+| `user_ids` | Discord users allowed to click. The first one gets the ping. Only list people you trust. | |
+| `default_install_root` | Root for the green "Install to" button. | `C:\Games` |
+| `delete_when_done` | Delete the bot's message after the installer finishes, is stopped or is skipped. | `true` |
+| `delete_delay_seconds` | How long to wait before deleting. | `15` |
+| `port` | Local port the notifier talks to. | `8765` |
+
+In `config.json`, Windows paths need doubled backslashes (`"C:\\Games"`) or forward slashes (`"C:/Games"`).
+The bot forgives single backslashes and shows a message box instead of crashing if the file is broken.
+
+## Tray icon
+Edit settings, View log, **Restart bot**, **Stop bot** and **Uninstall...**. Stop only lasts until the bot starts again
+(next sign-in if you chose auto-start, or when you launch it from the Start menu). The bot runs as administrator so it can
+click installers that ask for admin rights. Installers that ask for admin would otherwise show a UAC prompt, which can't be clicked remotely.
+
+## Troubleshooting
+- **Nothing appears in Discord:** check the tray icon says connected, the bot was added to the server (step 2), and the channel ID is right. Look at `bot.log`.
+- **"Requires elevation" when starting it:** start it from the Start menu, or right-click it and choose Run as administrator.
+- **A page shows no controls:** use the Screenshot button, or the installer uses a custom-drawn UI.
+- **"This interaction failed" in Discord:** the message is old (the bot restarted). Trigger a new one.
+- **Logs:** `C:\ProgramData\JDInstallerBot\bot.log` and `notify.log`.
 
 ## Safety
-- Only the Discord user IDs in `config.json` can click anything. Whoever is listed can run programs
-  on this PC, so list only people you trust.
+- Only the Discord user IDs in `config.json` can click anything. Whoever is listed can run programs on this PC.
 - It never runs anything without you picking it. Keep it that way: downloaded exes can be malware.
-- Keep `config.json` (bot token) private. The HTTP endpoint listens on 127.0.0.1 only.
+- Keep `config.json` (it has your bot token) private. The local endpoint listens on 127.0.0.1 only.
+
+## Run from source
+1. `pip install -r requirements.txt`
+2. Copy `config.example.json` to `config.json` and fill it in (it is git-ignored).
+3. Run `python bot.py` from an **administrator** terminal.
+4. For autostart: Task Scheduler > trigger "At log on" > "Run with highest privileges".
 
 ## Known limits
 - Installers with custom-drawn UIs may expose few or no controls; use the Screenshot button.
-- Inno Setup component lists and some NSIS lists may not expose checkboxes to UI Automation.
-- Discord allows 25 options per dropdown and ~10 installer buttons per page here.
+- Some component lists (Inno Setup, some NSIS) may not expose checkboxes.
+- Discord allows 25 options per dropdown and about 10 installer buttons per page here.
+
+Licensed under the MIT license.
