@@ -1,25 +1,45 @@
 """Called by JDownloader when a package finishes: notify.py "<download folder>"
-(or jd-notify.exe "<download folder>" when installed with the Windows installer)."""
+(or jd-notify.exe "<download folder>" when installed with the Windows installer).
+
+Failures are written to notify.log next to bot.log (the exe has no console to print to)."""
 import json
 import sys
+import time
 import urllib.request
 
 import appconfig
 
 
+def _log(msg):
+    try:
+        path = appconfig.log_path().with_name("notify.log")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + msg + "\n")
+    except Exception:
+        pass
+
+
 def main():
     if len(sys.argv) < 2:
+        _log("No folder argument given.")
         return 2
+    # Join all args and strip stray quotes: some callers pass unquoted paths with spaces, or a
+    # trailing backslash that turns the closing quote into part of the path.
+    folder = " ".join(sys.argv[1:]).strip().strip('"')
     try:
         port = int(appconfig.load_config().get("port", 8765))
         req = urllib.request.Request(
             f"http://127.0.0.1:{port}/new",
-            data=json.dumps({"folder": sys.argv[1]}).encode("utf-8"),
+            data=json.dumps({"folder": folder}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
-        urllib.request.urlopen(req, timeout=10)
-    except Exception:
-        # Bot not running or no config yet: fail quietly (a windowed exe would pop up an error dialog).
+        # Never go through a system/VPN proxy for a localhost call.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener.open(req, timeout=10).read()
+    except Exception as e:
+        # A windowed exe would pop up an error dialog on an uncaught exception, so exit quietly instead.
+        _log(f"Couldn't notify the bot about {folder!r}: {type(e).__name__}: {e}")
         return 1
     return 0
 
