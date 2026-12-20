@@ -38,8 +38,8 @@ The installer puts a file with the right paths in the Start menu: **JD Installer
 2. Open Event Scripter, add a script, and paste this (the same code works for both triggers):
    ```js
    var folder = null;
-   if (typeof archive !== "undefined") { folder = archive.getFolder(); }
-   else if (typeof package !== "undefined") { folder = package.getDownloadFolder(); }
+   try { folder = String(archive.getFolder()); } catch (e) {}
+   if (!folder) { try { folder = String(package.getDownloadFolder()); } catch (e) {} }
    if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd-notify.exe", folder); }
    ```
 3. Set that script's trigger to **Archive Extraction Finished** (rar/zip/7z downloads).

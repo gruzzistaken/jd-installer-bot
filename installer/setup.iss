@@ -179,8 +179,8 @@ begin
       '//   2. trigger "A Download Package finished"  (optional: downloads that are a plain .exe)' + #13#10 +
       '// The same code works for both triggers.' + #13#10 +
       'var folder = null;' + #13#10 +
-      'if (typeof archive !== "undefined") { folder = archive.getFolder(); }' + #13#10 +
-      'else if (typeof package !== "undefined") { folder = package.getDownloadFolder(); }' + #13#10 +
+      'try { folder = String(archive.getFolder()); } catch (e) {}' + #13#10 +
+      'if (!folder) { try { folder = String(package.getDownloadFolder()); } catch (e) {} }' + #13#10 +
       'if (folder) { callAsync(function () {}, "' + AppEsc + '\\jd-notify.exe", folder); }' + #13#10;
     SaveStringToFile(ExpandConstant('{app}\jd_event_script.js'), Js, False);
   end;

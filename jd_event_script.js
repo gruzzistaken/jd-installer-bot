@@ -4,6 +4,6 @@
 //   2. trigger "A Download Package finished"  (optional: downloads that are a plain .exe)
 // The same code works for both triggers.
 var folder = null;
-if (typeof archive !== "undefined") { folder = archive.getFolder(); }
-else if (typeof package !== "undefined") { folder = package.getDownloadFolder(); }
+try { folder = String(archive.getFolder()); } catch (e) {}
+if (!folder) { try { folder = String(package.getDownloadFolder()); } catch (e) {} }
 if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd-notify.exe", folder); }
