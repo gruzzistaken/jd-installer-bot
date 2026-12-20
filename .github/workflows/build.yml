@@ -1,6 +1,7 @@
 name: Build installer
 
 # Builds the Windows installer on every push so problems show up in the Actions tab.
+# Pushes to main also update the rolling "Latest build" release with the plain .exe.
 # Pushing a tag like v0.2.0 (or publishing a release) also attaches the installer to the release.
 on:
   push:
@@ -47,10 +48,18 @@ jobs:
           if ("${{ github.ref }}".StartsWith("refs/tags/v")) { $v = "${{ github.ref_name }}".TrimStart("v") }
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer\setup.iss
 
-      - uses: actions/upload-artifact@v4
+      # Every push to main refreshes one rolling pre-release called "Latest build".
+      # Release assets download as the plain .exe (Actions artifacts are always zipped by GitHub).
+      - name: Publish rolling "Latest build" release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
         with:
-          name: JDInstallerBot-Setup
-          path: installer-out/*.exe
+          tag_name: latest-build
+          name: Latest build (main)
+          body: Automatic build of the newest commit on main. Download the .exe below. For a stable version use the numbered releases.
+          files: installer-out/*.exe
+          prerelease: true
+          make_latest: false
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')
