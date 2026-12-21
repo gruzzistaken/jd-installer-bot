@@ -61,11 +61,12 @@ The installed bot checks GitHub shortly after it starts and then every 6 hours.
 - **Stable** (the default) follows the numbered releases (`v0.2.1`, ...).
 - **Developer builds (experimental)** follow the rolling **Latest build** release, which is rebuilt on every change to `main`.
   They get fixes first but can break things. Switch with the tray icon > **Updates**, or set `"update_channel": "dev"`.
-  A developer build never "updates" itself down to a numbered release; install that one by hand to go back.
+  Switching back to **Stable** installs the newest numbered release, even if your developer build is newer.
 
 When something newer is found, the bot posts "Updating to ..." in your channel, downloads the installer, checks it against the
-SHA-256 published with the release, runs it silently (your settings are kept) and starts the new version. It posts "Updated to ..."
-when it's back. Nothing is installed while an installer session or folder move is in progress; it waits and tries again.
+SHA-256 published with the release, runs it silently (your settings are kept) and starts the new version. When it's
+back it removes that message and posts "Updated to ...", which disappears after a minute. Messages about failed updates stay.
+Nothing is installed while an installer session or folder move is in progress; it waits and tries again.
 
 - **Turn off automatic installs:** tray icon > Updates > untick **Install updates automatically** (or `"auto_update": false`).
   You'll then get an **Update now / Later** prompt instead. **Check for updates now** (tray) and `/update` (Discord) check on demand.

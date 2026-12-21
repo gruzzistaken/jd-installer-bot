@@ -40,6 +40,7 @@ CHANNELS = ("stable", "dev")
 HEADERS = {"User-Agent": "jd-installer-bot-updater", "Accept": "application/vnd.github+json"}
 MIN_EXE_BYTES = 1_000_000
 LAUNCH_GRACE_S = 180   # after starting an installer, refuse another for this long
+DONE_MESSAGE_S = 60     # "Updated to ..." removes itself after this long
 
 
 class UpdateError(Exception):
@@ -213,11 +214,12 @@ def launch_installer(path):
 
 
 class UpdateManager:
-    """Checks on a schedule. `say(text)` posts to the channel; `offer(update)` posts an Update now/Later prompt;
+    """Checks on a schedule. `say(text, delete_after=None)` posts to the channel and returns the message;
+    `unsay(message_id)` deletes one of those; `offer(update)` posts an Update now/Later prompt;
     `is_busy()` says whether an installer session is open (updates wait until it's closed)."""
 
-    def __init__(self, say, offer, is_busy):
-        self.say, self.offer, self.is_busy = say, offer, is_busy
+    def __init__(self, say, unsay, offer, is_busy):
+        self.say, self.unsay, self.offer, self.is_busy = say, unsay, offer, is_busy
         self.lock = asyncio.Lock()
         self.offered = None
         self.updating = False   # a download or installer launch is under way
@@ -278,15 +280,16 @@ class UpdateManager:
             self.updating = False
 
     async def _apply(self, upd):
-        await self._say(f"⬆️ Updating JD Installer Bot to {upd.label}. I'll be back in a minute.")
+        note = await self._say(f"⬆️ Updating JD Installer Bot to {upd.label}. I'll be back in a minute.")
         try:
             path = await download(upd)
         except UpdateError as e:
             await self._say(f"⚠️ The update to {upd.label} failed: {e} I'm still on {current_label()}.")
+            await self._unsay(note)
             raise
         appconfig.data_dir().mkdir(parents=True, exist_ok=True)
         _marker_path().write_text(json.dumps(
-            {"label": upd.label, "sha": upd.sha, "from": current_label()}), encoding="utf-8")
+            {"label": upd.label, "sha": upd.sha, "from": current_label(), "message_id": note}), encoding="utf-8")
         print(f"update: starting {path} for {upd.label}")
         self.attempted.add(upd.label)
         launch_installer(path)
@@ -298,11 +301,21 @@ class UpdateManager:
         this it would re-download and retry every cycle. Such a label is offered instead."""
         return label not in self.attempted and label not in self._failed()
 
-    async def _say(self, text):
+    async def _say(self, text, delete_after=None):
+        """Post to the channel. Returns the message id, or None if it couldn't be posted."""
         try:
-            await self.say(text)
+            return getattr(await self.say(text, delete_after), "id", None)
         except Exception as e:
             print(f"update: couldn't post to the channel: {type(e).__name__}: {e}")
+            return None
+
+    async def _unsay(self, message_id):
+        if not message_id:
+            return
+        try:
+            await self.unsay(message_id)
+        except Exception as e:     # e.g. already deleted by hand
+            print(f"update: couldn't remove the update message: {type(e).__name__}: {e}")
 
     async def check_now(self):
         """For the tray menu and /update-like manual checks: act on what's found. Returns a status line."""
@@ -363,7 +376,7 @@ class UpdateManager:
         except OSError:
             pass
         if info.get("sha") == BUILD:
-            await self._say(f"✅ Updated to {current_label()}.")
+            await self._say(f"✅ Updated to {current_label()}.", delete_after=DONE_MESSAGE_S)
         else:
             label = info.get("label", "the new version")
             try:
@@ -374,3 +387,4 @@ class UpdateManager:
             await self._say(
                 f"⚠️ The update to {label} didn't finish, so I'm still on {current_label()}. I won't retry it "
                 f"automatically. Details: `{appconfig.data_dir() / 'update-install.log'}`. You can run `/update` to try again.")
+        await self._unsay(info.get("message_id"))     # the "Updating to ..." post; the outcome is posted now

@@ -689,7 +689,7 @@ class InstallerBot(discord.Client):
         downloads.register(self.tree, self.jd, USER_IDS)
         self._synced = False
         self._started = False
-        self.updater = updater.UpdateManager(self._say, self._offer_update, installer_busy)
+        self.updater = updater.UpdateManager(self._say, self._unsay, self._offer_update, installer_busy)
 
         @self.tree.command(name="update", description="Check for a new version of the bot")
         async def update_cmd(interaction: discord.Interaction):
@@ -715,8 +715,11 @@ class InstallerBot(discord.Client):
     async def _channel(self):
         return self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
 
-    async def _say(self, text):
-        return await (await self._channel()).send(text)
+    async def _say(self, text, delete_after=None):
+        return await (await self._channel()).send(text, delete_after=delete_after)
+
+    async def _unsay(self, message_id):
+        await (await self._channel()).get_partial_message(message_id).delete()
 
     async def _offer_update(self, upd):
         await (await self._channel()).send(
