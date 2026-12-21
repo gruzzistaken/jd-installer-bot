@@ -140,10 +140,24 @@ def schedule_cleanup(message):
     asyncio.create_task(_go())
 
 
+_recent = {}   # (folder, exes) -> time we asked about it
+DEDUPE_SECONDS = 600
+
+
 async def announce(folder: Path):
     exes = await asyncio.get_running_loop().run_in_executor(None, find_exes, folder)
     if not exes:
         return
+    # JDownloader can notify more than once for the same download (one per archive, plus "package finished").
+    # Don't ask twice about the same list of exes.
+    now = time.time()
+    for k in [k for k, t in _recent.items() if now - t > DEDUPE_SECONDS]:
+        del _recent[k]
+    key = (str(folder).lower(), tuple(str(e).lower() for e in exes))
+    if key in _recent:
+        print(f"announce: ignoring repeat notification for {folder}")
+        return
+    _recent[key] = now
     channel = bot.get_channel(CHANNEL_ID) or await bot.fetch_channel(CHANNEL_ID)
     if len(exes) == 1:
         text = f"<@{USER_ID}> Download finished: `{folder.name}`\nRun `{exes[0].name}`?"
