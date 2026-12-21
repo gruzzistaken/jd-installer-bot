@@ -126,7 +126,6 @@ pre code{background:none;padding:0;color:inherit;font-size:inherit}
 .safe li{border-left:3px solid var(--blue);padding-left:16px}
 .safe b{display:block}
 .safe span{color:var(--muted)}
-.soon{display:inline-block;vertical-align:2px;margin-left:6px;font:700 .7rem/1 var(--sans);letter-spacing:.04em;text-transform:uppercase;color:var(--green);border:1px solid var(--green);border-radius:4px;padding:3px 6px;white-space:nowrap}
 
 footer{border-top:1px solid var(--line);padding:32px 0 56px;color:var(--muted);font-size:.95rem}
 footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-between}
@@ -166,9 +165,9 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
     <div class="hero">
       <div>
         <h1>Click through installers from Discord</h1>
-        <p class="lead">When JDownloader finishes a download, the bot asks which installer to run in your private Discord server. Then it shows each page of the installer as buttons and checkboxes. You click in Discord, it clicks in the installer.</p>
+        <p class="lead">When JDownloader finishes a download, the bot asks which installer to run in your private Discord server or your DMs. Then it shows each page of the installer as buttons and checkboxes. You click in Discord, it clicks in the installer.</p>
         <div class="actions">
-          <a class="btn primary" href="https://github.com/gruzzistaken/jd-installer-bot/releases/download/v0.2.3/JDInstallerBot-Setup-0.2.3.exe">Download v0.2.3 for Windows</a>
+          <a class="btn primary" href="https://github.com/gruzzistaken/jd-installer-bot/releases/download/v0.2.4/JDInstallerBot-Setup-0.2.4.exe">Download v0.2.4 for Windows</a>
           <a class="btn ghost" href="https://github.com/gruzzistaken/jd-installer-bot">View on GitHub</a>
         </div>
         <p class="fine">Latest stable release. Want the newest changes first? Get the <a href="https://github.com/gruzzistaken/jd-installer-bot/releases/tag/latest-build">developer build</a> (experimental).</p>
@@ -180,13 +179,27 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
           <div class="who"><div class="avatar" aria-hidden="true">JD</div><div><span class="name">Installer Bot</span><span class="tag">BOT</span></div></div>
           <div id="stage"></div>
         </div>
-        <figcaption id="demo-cap">Try it. This is a simulation of the panel the bot keeps updating in your channel, and nothing is installed.<button class="replay" id="replay" type="button" hidden>Start over</button></figcaption>
+        <figcaption id="demo-cap">Try it. This is a simulation of the panel the bot keeps updating in Discord, and nothing is installed.<button class="replay" id="replay" type="button" hidden>Start over</button></figcaption>
       </figure>
     </div>
 
     <section id="new">
       <div class="cols">
-        <h2>What's new in v0.2.3</h2>
+        <h2>What's new in v0.2.4</h2>
+        <dl>
+          <dt>Use it in your DMs</dt>
+          <dd>Tick <b>Post in my DMs</b> in the tray menu, and install prompts, installer panels and update messages go to your DMs instead of the channel. Untick it to switch back.</dd>
+          <dt>Commands in DMs</dt>
+          <dd>Every slash command now works in your DMs with the bot as well as in the server. You may need to restart Discord to see them there.</dd>
+          <dt>Install to Program Files</dt>
+          <dd>The install folder page has a second quick pick, <code>Install to C:\Program Files\&lt;name&gt;</code>, next to the games folder one. A folder the installer is already set to isn't offered.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section id="new-0-2-3">
+      <div class="cols">
+        <h2>New in v0.2.3</h2>
         <dl>
           <dt>Screenshots of the installer only</dt>
           <dd>The installer window draws itself into the screenshot, so windows covering it no longer show up, and it works while minimized.</dd>
@@ -216,19 +229,6 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
       </div>
     </section>
 
-    <section id="next">
-      <div class="cols">
-        <h2>Coming in the next release</h2>
-        <div>
-        <dl>
-          <dt>Install to Program Files</dt>
-          <dd>The install folder page gets a second quick pick, <code>Install to C:\Program Files\&lt;name&gt;</code>, next to the games folder one. A folder the installer is already set to isn't offered.</dd>
-        </dl>
-        <p class="fine" style="margin-top:20px">This is in the <a href="https://github.com/gruzzistaken/jd-installer-bot/releases/tag/latest-build">developer build</a> now.</p>
-        </div>
-      </div>
-    </section>
-
     <section id="how">
       <div class="cols">
         <h2>How it works</h2>
@@ -247,7 +247,9 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
           <dt>Fill in every page</dt>
           <dd>Buttons, checkboxes, radio options, component lists and text fields show up as Discord controls. A Screenshot button covers pages the bot can't read. Screenshots show only the installer, even when other windows cover it or it's minimized.</dd>
           <dt>Choose where it installs</dt>
-          <dd>Type any path, or press <code>Install to C:\Games\Dummy Game</code>, which keeps the installer's own default folder name under your games folder. <span class="soon">Next release</span> There's also an <code>Install to C:\Program Files\Dummy Game</code> button.</dd>
+          <dd>Type any path, or press <code>Install to C:\Games\Dummy Game</code>, which keeps the installer's own default folder name under your games folder. There's also an <code>Install to C:\Program Files\Dummy Game</code> button.</dd>
+          <dt>Use a channel or your DMs</dt>
+          <dd>The bot posts in your private channel, or in your DMs if you tick <b>Post in my DMs</b> in the tray menu. If Discord refuses a DM, it posts in the channel and tells you why.</dd>
           <dt>Move the download first</dt>
           <dd>For a downloaded folder, move the whole thing to <code>C:\Games</code> or any other folder, with a confirmation. You can still run its installers afterwards.</dd>
           <dt>Watch and control JDownloader</dt>
@@ -267,6 +269,8 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
     <section id="commands">
       <div class="cols">
         <h2>Commands</h2>
+        <div>
+        <p class="fine" style="margin-bottom:20px">These work in your server and in your DMs with the bot.</p>
         <dl>
           <dt><code>/downloads</code></dt>
           <dd>A live JDownloader panel with progress, speed, time left, start, pause and stop, per-package controls and a file list.</dd>
@@ -277,8 +281,9 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
           <dt><code>/update</code></dt>
           <dd>Check for a new version now, on the update channel you chose.</dd>
           <dt><code>/clear</code></dt>
-          <dd>Delete every message the bot posted in the channel. Your own messages are never touched, and an open installer or folder move keeps its message.</dd>
+          <dd>Delete every message the bot posted in the channel or DM where you run it. Your own messages are never touched, and an open installer or folder move keeps its message.</dd>
         </dl>
+        </div>
       </div>
     </section>
 
