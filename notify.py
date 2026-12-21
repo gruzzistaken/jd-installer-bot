@@ -5,9 +5,12 @@ Failures are written to notify.log next to bot.log (the exe has no console to pr
 import json
 import sys
 import time
+import urllib.error
 import urllib.request
 
 import appconfig
+
+RETRY_SECONDS = 120
 
 
 def _log(msg):
@@ -38,7 +41,18 @@ def main():
         )
         # Never go through a system/VPN proxy for a localhost call.
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        opener.open(req, timeout=10).read()
+        # An update restarts the bot, and nothing listens for a few seconds: keep trying, or this download would be missed.
+        give_up = time.time() + RETRY_SECONDS
+        while True:
+            try:
+                opener.open(req, timeout=10).read()
+                break
+            except urllib.error.HTTPError:      # the bot is running and refused it, so asking again won't help
+                raise
+            except OSError:
+                if manual or time.time() >= give_up:
+                    raise
+                time.sleep(2)
     except Exception as e:
         # A windowed exe would pop up an error dialog on an uncaught exception, so exit quietly instead.
         _log(f"Couldn't notify the bot about {folder!r}: {type(e).__name__}: {e}")

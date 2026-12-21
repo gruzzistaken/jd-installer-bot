@@ -91,8 +91,8 @@ prompt comes back pointing at the new location, so you can still pick an exe to 
 - The buttons also appear for `/install` and the right-click menu when you give a folder, but not for a single `.exe`.
 
 ## Use the bot in your DMs
-The bot normally posts in your channel. To have everything (prompts, installer pages, update messages) sent to you as direct messages
-instead, tick **Post in my DMs** in the tray menu, or set `"post_to": "dm"`. Untick it to go back. It applies right away; messages that
+The bot normally posts in your channel. To have everything (prompts, installer pages, the `/downloads` panel, update messages) sent to you as direct messages
+instead, use **`/dmmode`** in Discord, tick **Post in my DMs** in the tray menu, or set `"post_to": "dm"`. Switch it off the same way. It applies right away; messages that
 are already posted stay where they are.
 
 - The slash commands work in your server and in your DMs with the bot, whichever you choose.
@@ -119,6 +119,8 @@ One-time setup in JDownloader: Settings > Advanced Settings > search `RemoteAPI`
 
 - **`/downloads`** posts a live panel in the channel that updates itself every few seconds for 20 minutes
   (press 🔄 to keep it going). It shows each package's progress bar, speed and ETA.
+  When JDownloader has to wait before it can go on (a hoster's wait time, a download limit, a site blocking it), the panel shows the
+  reason, a countdown and the time it tries again.
   - **Start / Resume, Pause, Stop** control all downloads.
   - **Manage a package...** (dropdown) opens one package: per-file progress, **Pause/Resume**, **Force start** and
     **Remove** (asks first; it only removes the package from JDownloader's list, never your files).

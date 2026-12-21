@@ -116,6 +116,14 @@ def _refresh_menu(icon):
         print(f"tray: couldn't refresh the menu: {e}")
 
 
+_tray_icon = None       # set by start()
+
+
+def refresh():
+    """Redraw the menu after a setting was changed from Discord."""
+    _refresh_menu(_tray_icon)
+
+
 def _report(text):
     """Show the result of a tray action. A message box, not a balloon: Windows often hides balloons."""
     print(f"tray: {text}")
@@ -188,6 +196,7 @@ def _toggle_dms(bot):
 
 def start(bot):
     """Show the tray icon on its own thread; the bot keeps the main thread."""
+    global _tray_icon
 
     def status(item):
         try:
@@ -224,4 +233,5 @@ def start(bot):
     )
     icon = pystray.Icon("jd-installer-bot", _icon_image(), "JD Installer Bot", menu)
     icon.run_detached()
+    _tray_icon = icon
     return icon

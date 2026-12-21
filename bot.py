@@ -706,6 +706,10 @@ class OwnerTree(app_commands.CommandTree):
     """Slash commands are owner-only too."""
 
     async def interaction_check(self, interaction):
+        # Logged so that "The application did not respond" can be told apart: did the command get here at all, and how late?
+        late = (discord.utils.utcnow() - interaction.created_at).total_seconds()
+        print(f"command: /{(interaction.data or {}).get('name')} in {'the server' if interaction.guild_id else 'a DM'}, "
+              f"{late:.1f}s after it was sent")
         if interaction.user.id not in USER_IDS:
             await interaction.response.send_message("This isn't yours.", ephemeral=True)
             return False
@@ -726,9 +730,12 @@ class OwnerTree(app_commands.CommandTree):
 class InstallerBot(discord.Client):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.tree = OwnerTree(self)
+        # Say outright where the commands work (the server and DMs with the bot) instead of relying on Discord's defaults.
+        self.tree = OwnerTree(
+            self, allowed_installs=app_commands.AppInstallationType(guild=True, user=False),
+            allowed_contexts=app_commands.AppCommandContext(guild=True, dm_channel=True, private_channel=False))
         self.jd = jdapi.JD(JD_URL)
-        downloads.register(self.tree, self.jd, USER_IDS)
+        downloads.register(self.tree, self.jd, USER_IDS, lambda: self.post if in_dms() else None)
         self._synced = False
         self._started = False
         self._clearing = False
@@ -744,21 +751,51 @@ class InstallerBot(discord.Client):
         @self.tree.command(name="install", description="Run an installer that's already on this PC")
         @app_commands.describe(path="Path to an installer .exe, or a folder that contains one")
         async def install(interaction: discord.Interaction, path: str):
+            # Answer first: Discord gives up after 3 seconds, and looking through a big folder can take longer.
+            await interaction.response.defer(ephemeral=True)
             p = Path(path.strip().strip('"').strip("'"))
             if not (p.is_dir() or (p.is_file() and p.suffix.lower() == ".exe")):
-                await interaction.response.send_message(
+                await interaction.followup.send(
                     f"I can't find an .exe or a folder at `{short(str(p), 200)}`.", ephemeral=True)
                 return
             result = await announce(p, manual=True)
             msg = {"posted": "Posted in your DMs: pick it there." if in_dms() else "Posted in the channel: pick it there.",
                    "none": "I couldn't find an installer .exe in that folder.",
                    "repeat": "I'm already asking about that one, scroll up to the existing prompt."}[result]
-            await interaction.response.send_message(msg, ephemeral=True)
+            await interaction.followup.send(msg, ephemeral=True)
 
         @self.tree.command(name="clear", description="Delete all of the bot's messages in this channel or DM")
         async def clear(interaction: discord.Interaction):
             await interaction.response.defer(ephemeral=True)
             await interaction.followup.send(await self._clear(interaction), ephemeral=True)
+
+        @self.tree.command(name="dmmode", description="Choose where the bot posts: your DMs or the channel")
+        @app_commands.describe(mode="On: everything goes to your DMs. Off: everything goes to the channel.")
+        @app_commands.choices(mode=[app_commands.Choice(name="On", value="on"), app_commands.Choice(name="Off", value="off")])
+        async def dmmode(interaction: discord.Interaction, mode: str):
+            await interaction.response.defer(ephemeral=True)
+            await interaction.followup.send(await self._set_dm_mode(mode == "on"), ephemeral=True)
+
+    async def _set_dm_mode(self, on):
+        """Same switch as "Post in my DMs" in the tray. Returns what to tell the user."""
+        try:
+            appconfig.update_config(post_to="dm" if on else "channel")
+        except Exception as e:
+            print(f"dmmode: couldn't save the setting: {type(e).__name__}: {e}")
+            return f"I couldn't save the setting: {short(str(e), 300)}"
+        try:
+            import tray
+            tray.refresh()      # its checkmark
+        except Exception as e:  # the bot also works without a tray icon
+            print(f"dmmode: couldn't update the tray menu: {type(e).__name__}: {e}")
+        print(f"dmmode: posting in {'DMs' if on else 'the channel'}")
+        msg = await self.show_destination()
+        if not on:
+            return f"DM mode is off. I'll post in <#{CHANNEL_ID}>."
+        if msg.channel.id == CHANNEL_ID:
+            return ("DM mode is on, but Discord didn't let me DM you, so I'm still posting in the channel. Allow direct messages "
+                    "in this server's Privacy Settings.")
+        return "DM mode is on. I'll post in your DMs." if len(USER_IDS) == 1 else f"DM mode is on. I'll post in <@{USER_ID}>'s DMs."
 
     async def _channel(self):
         return self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
@@ -781,8 +818,8 @@ class InstallerBot(discord.Client):
         return await (await self._channel()).send(content, **kwargs)
 
     async def show_destination(self):
-        """Posted after the tray switch, to show where messages go from now on (and that DMs get through)."""
-        await self.post(f"{ping()}I'll post here from now on.", delete_after=60)
+        """Posted after the switch (tray or /dmmode), to show where messages go from now on (and that DMs get through)."""
+        return await self.post(f"{ping()}I'll post here from now on.", delete_after=60)
 
     async def _say(self, text, delete_after=None):
         return await self.post(text, delete_after=delete_after)
@@ -850,9 +887,14 @@ class InstallerBot(discord.Client):
         # those copies are removed, or every command would be listed twice.
         if not self._synced:
             try:
-                await self.tree.sync()
+                synced = await self.tree.sync()
                 self._synced = True
-                print("Slash commands ready: /downloads, /add, /install, /update, /clear")
+                app = self.application
+                print(f"Connected as {self.user}, application {app and app.id}, {len(synced)} commands registered for the server and DMs")
+                if app and app.interactions_endpoint_url:
+                    print("WARNING: this application has an Interactions Endpoint URL, so Discord sends commands there and "
+                          "not to this bot. Clear it in the Developer Portal under General Information.")
+                print("Slash commands ready: /downloads, /add, /install, /update, /clear, /dmmode")
                 guild = (await self._channel()).guild
                 self.tree.clear_commands(guild=guild)
                 await self.tree.sync(guild=guild)

@@ -80,9 +80,10 @@ class JD:
             "maxResults": -1, "startAt": 0,
         }) or []
 
-    async def links(self, package_id):
+    async def links(self, *package_ids):
+        """`advancedStatus` says why a file is waiting and for how long, see downloads.wait_left()."""
         return await self.call("/downloadsV2/queryLinks", {
-            "packageUUIDs": [package_id],
+            "packageUUIDs": list(package_ids), "advancedStatus": True,
             "bytesLoaded": True, "bytesTotal": True, "enabled": True, "eta": True, "finished": True,
             "host": True, "running": True, "skipped": True, "speed": True, "status": True,
             "maxResults": -1, "startAt": 0,

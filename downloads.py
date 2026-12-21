@@ -58,17 +58,47 @@ def clip(s, n):
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
+def clip_middle(s, n):
+    """Shorten a file name but keep its end: ".part12.rar" is what tells the files of a package apart."""
+    s = s or ""
+    tail = min(20, n // 2)
+    return s if len(s) <= n else s[: n - 1 - tail] + "…" + s[-tail:]
+
+
+def plain(name):
+    """Show a name as it is: Discord would turn "_--_." into italics and hide the underscores."""
+    return discord.utils.escape_markdown(name)
+
+
+def wait_left(link):
+    """Seconds until JDownloader goes on with a file it is holding back (hoster wait time, download limit, site
+    block...), or 0 if it isn't waiting or doesn't know for how long. JDownloader counts in milliseconds."""
+    adv = link.get("advancedStatus") or {}
+    progress, reason = adv.get("PluginProgress") or {}, adv.get("ConditionalSkipReason") or {}
+    ms = progress.get("current") if progress.get("id") == "WAIT" else reason.get("timeout")
+    return max(0, ms / 1000) if isinstance(ms, (int, float)) else 0
+
+
+def wait_line(seconds, live=True):
+    """Countdown. Discord shows <t:...> in the reader's own time zone, and keeps the relative form (:R) counting by
+    itself, which is what's left once the panel stops updating."""
+    at = int(time.time() + seconds)
+    return f"⏱️ **{eta(max(1, seconds))}** left, tries again at <t:{at}:T>" if live else f"⏱️ Tries again <t:{at}:R>"
+
+
 def icon(item):
     if item.get("finished"):
         return "✅"
     if item.get("enabled") is False:
         return "⏸"
+    if wait_left(item):
+        return "⏱️"
     if item.get("running") or (item.get("speed") or 0) > 0:
         return "⬇️"
     return "⏳"
 
 
-def detail_line(item):
+def detail_line(item, status_len=40):
     bits = [f"{bar(fraction(item))} {fraction(item) * 100:.0f}%"]
     total = item.get("bytesTotal") or 0
     if total:
@@ -80,8 +110,17 @@ def detail_line(item):
             bits.append(f"ETA {e}")
     status = item.get("status")
     if status and not item.get("finished"):
-        bits.append(clip(status, 40))
+        bits.append(clip(status, status_len))
     return " · ".join(bits)
+
+
+def file_block(link, live=True):
+    """What the panel shows under one file's name."""
+    text = detail_line(link, 100)
+    left = 0 if link.get("finished") or link.get("enabled") is False else wait_left(link)
+    if left:
+        text += "\n" + wait_line(left, live)
+    return text
 
 
 def sort_packages(pkgs):
@@ -209,8 +248,11 @@ class Controller:
         if total:
             head += f" · {len(active)} active · {size(loaded)}/{size(total)} ({loaded / total * 100:.0f}%)"
         lines = [head, ""]
+        waits = await self._package_waits(pkgs[:LIST_LINES])
         for p in pkgs[:LIST_LINES]:
-            lines.append(f"{icon(p)} **{clip(p.get('name'), 60)}**\n{detail_line(p)}")
+            left = waits.get(p["uuid"])
+            lines.append(f"{'⏱️' if left else icon(p)} **{plain(clip(p.get('name'), 60))}**\n{detail_line(p)}"
+                         + (f"\n{wait_line(left, self.auto)}" if left else ""))
         if len(pkgs) > LIST_LINES:
             lines.append(f"…and {len(pkgs) - LIST_LINES} more")
         if not pkgs:
@@ -243,6 +285,18 @@ class Controller:
         _button(view, "✖ Close", self.on_close, row=2)
         return embed, view
 
+    async def _package_waits(self, pkgs):
+        """{package id: seconds until its first waiting file goes on}, for packages where nothing is downloading."""
+        ids = [p["uuid"] for p in pkgs
+               if not p.get("finished") and p.get("enabled") is not False and not (p.get("speed") or 0) > 0]
+        waits = {}
+        for l in (await self.jd.links(*ids) if ids else []):
+            left = 0 if l.get("finished") or l.get("enabled") is False else wait_left(l)
+            if left:
+                pid = l.get("packageUUID")
+                waits[pid] = min(left, waits.get(pid, left))
+        return waits
+
     async def _build_detail(self):
         pkgs = await self.jd.packages()
         pkg = next((p for p in pkgs if p["uuid"] == self.pkg_id), None)
@@ -262,14 +316,16 @@ class Controller:
 
         links = await self.jd.links(self.pkg_id)
         links.sort(key=lambda l: (bool(l.get("finished")), not l.get("running")))
-        lines = [detail_line(pkg), f"`{clip(pkg.get('saveTo') or '', 120)}`", ""]
-        for l in links[:FILE_LINES]:
-            host = f" ({l['host']})" if l.get("host") else ""
-            lines.append(f"{icon(l)} {clip(l.get('name'), 50)}{host}\n{detail_line(l)}")
-        if len(links) > FILE_LINES:
-            lines.append(f"…and {len(links) - FILE_LINES} more files")
+        lines = [detail_line(pkg), f"`{clip(pkg.get('saveTo') or '', 120)}`"]
         embed = discord.Embed(title=clip(f"{icon(pkg)} {pkg.get('name')}", 250),
                               description=clip("\n".join(lines), 4000), colour=discord.Colour.blurple())
+        # One field per file: Discord shows the name in bold and puts space between them.
+        for n, l in enumerate(links[:FILE_LINES], 1):
+            host = f" · {l['host']}" if l.get("host") else ""
+            embed.add_field(name=f"{icon(l)} {n}. {plain(clip_middle(l.get('name') or '?', 80))}{clip(host, 40)}",
+                            value=file_block(l, self.auto), inline=False)
+        if len(links) > FILE_LINES:
+            embed.add_field(name=f"…and {len(links) - FILE_LINES} more files", value="\u200b", inline=False)
         self._footer(embed)
         view = OwnerView(self)
         paused = pkg.get("enabled") is False
@@ -422,20 +478,26 @@ class Controller:
 
 # ---- slash commands -----------------------------------------------------------------
 
-def register(tree, jd, user_ids):
+def register(tree, jd, user_ids, elsewhere=lambda: None):
+    """`elsewhere()` returns a send function if the panel belongs somewhere else than where the command is used
+    (the bot is set to post in DMs), otherwise None."""
     @tree.command(name="downloads", description="Show and control your JDownloader downloads")
     async def downloads(interaction: discord.Interaction):
         global _active
+        send = elsewhere() if interaction.guild_id is not None else None
         await interaction.response.send_message("Opening the downloads panel…", ephemeral=True)
         if _active is not None:
             await _active.close()
         ctl = Controller(jd, user_ids)
         embed, view = await ctl.build()
-        msg = await interaction.channel.send(embed=embed, view=view)
+        msg = await (send or interaction.channel.send)(embed=embed, view=view)
         ctl.attach(msg, view)
         _active = ctl
         try:
-            await interaction.delete_original_response()
+            if send:
+                await interaction.edit_original_response(content=f"The downloads panel is here: {msg.jump_url}")
+            else:
+                await interaction.delete_original_response()
         except Exception:
             pass
 
