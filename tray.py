@@ -168,6 +168,24 @@ def _set_channel(bot, channel):
     return run
 
 
+def _toggle_dms(bot):
+    @_off_tray_thread
+    def run(icon, item):
+        to_dms = str(appconfig.get_setting("post_to", "channel")).lower() != "dm"
+        try:
+            appconfig.update_config(post_to="dm" if to_dms else "channel")
+        except Exception as e:
+            _message(f"Couldn't save the setting:\n{e}", "JD Installer Bot", 0x10)
+            return
+        _refresh_menu(icon)
+        try:
+            asyncio.run_coroutine_threadsafe(bot.show_destination(), bot.loop).result(timeout=30)
+        except Exception as e:
+            print(f"tray: couldn't post after switching: {type(e).__name__}: {e}")
+
+    return run
+
+
 def start(bot):
     """Show the tray icon on its own thread; the bot keeps the main thread."""
 
@@ -197,6 +215,8 @@ def start(bot):
         pystray.MenuItem("Edit settings", _edit_settings),
         pystray.MenuItem("View log", _view_log),
         pystray.MenuItem("Updates", updates),
+        pystray.MenuItem("Post in my DMs", _toggle_dms(bot),
+                         checked=lambda item: str(appconfig.get_setting("post_to", "channel")).lower() == "dm"),
         pystray.MenuItem("Restart bot", _restart),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Stop bot", _stop),

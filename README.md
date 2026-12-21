@@ -90,6 +90,16 @@ prompt comes back pointing at the new location, so you can still pick an exe to 
 - JDownloader won't find the files in their old place afterwards, so it may show the package as missing.
 - The buttons also appear for `/install` and the right-click menu when you give a folder, but not for a single `.exe`.
 
+## Use the bot in your DMs
+The bot normally posts in your channel. To have everything (prompts, installer pages, update messages) sent to you as direct messages
+instead, tick **Post in my DMs** in the tray menu, or set `"post_to": "dm"`. Untick it to go back. It applies right away; messages that
+are already posted stay where they are.
+
+- The slash commands work in your server and in your DMs with the bot, whichever you choose.
+- DMs go to the first user in `user_ids` only.
+- You and the bot must share a server, and that server's Privacy Settings must allow direct messages. If Discord refuses a DM, the bot
+  posts in the channel instead and tells you.
+
 ## Run an installer that's already on your PC
 You don't need a JDownloader download. Any of these posts the usual "Run it?" / "Pick exe to run" prompt in your channel:
 - **Right-click** a folder or an `.exe` in Explorer > **Install with JD Installer Bot**. (On Windows 11 it's under *Show more options*.
@@ -120,7 +130,7 @@ If you added the bot to your server before this feature existed, re-invite it wi
 scope ticked (step 2 above), or the slash commands won't appear. Restart the bot afterwards.
 
 ## Clear the bot's messages
-**`/clear`** deletes every message the bot has posted in the channel you use it in, including old prompts and screenshots. Messages from
+**`/clear`** deletes every message the bot has posted in the channel or DM you use it in, including old prompts and screenshots. Messages from
 people are never touched. If an installer is open or a folder is being moved, that message stays so you can still control it.
 Messages are deleted one at a time, so a long history takes a while. The bot needs the **Read Message History** permission.
 
@@ -139,6 +149,7 @@ They live in `C:\ProgramData\JDInstallerBot\config.json` (tray icon > Edit setti
 |---|---|---|
 | `token` | Your bot token. Keep it private. | |
 | `channel_id` | Channel the bot posts in. | |
+| `post_to` | `channel` = your channel. `dm` = direct messages to the first user in `user_ids`. | `channel` |
 | `user_ids` | Discord users allowed to click. The first one gets the ping. Only list people you trust. | |
 | `default_install_root` | Root for the green "Install to" button. The blue one always uses Program Files. | `C:\Games` |
 | `delete_when_done` | Delete the bot's message after the installer finishes, is stopped or is skipped. | `true` |

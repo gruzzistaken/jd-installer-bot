@@ -2,6 +2,7 @@
   "token": "YOUR_BOT_TOKEN",
   "channel_id": "ID_OF_THE_CHANNEL_IN_YOUR_PRIVATE_SERVER",
   "user_ids": ["YOUR_DISCORD_USER_ID"],
+  "post_to": "channel",
   "port": 8765,
   "default_install_root": "C:\\Games",
   "delete_when_done": true,

@@ -47,6 +47,16 @@ PATH_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")  # looks like C:\... or \\serv
 pool = ThreadPoolExecutor(max_workers=1)
 
 
+def in_dms():
+    """Post in the first user's DMs instead of the channel? Read each time, so the tray switch applies right away."""
+    return str(appconfig.get_setting("post_to", "channel")).strip().lower() == "dm"
+
+
+def ping():
+    """A DM notifies you by itself, so only posts in the channel start with an @mention."""
+    return "" if in_dms() else f"<@{USER_ID}> "
+
+
 async def run(fn, *args):
     return await asyncio.get_running_loop().run_in_executor(pool, lambda: fn(*args))
 
@@ -200,7 +210,7 @@ class PickView(OwnerView):
             await message.edit(content=f"{head}\nNo installer found in it.", view=None)
             schedule_cleanup(message)
             return
-        text = f"<@{USER_ID}> {head}\n" + (
+        text = f"{ping()}{head}\n" + (
             f"Run `{exes[0].name}`?" if len(exes) == 1 else f"Found {len(exes)} exes. Pick exe to run:")
         await message.edit(content=text, view=PickView(exes, new_path, None, source=None, text=text))
 
@@ -295,14 +305,13 @@ async def announce(folder: Path, manual=False):
         print(f"announce: ignoring repeat notification for {folder}")
         return "repeat"
     _announced[key] = [now, False]
-    channel = bot.get_channel(CHANNEL_ID) or await bot.fetch_channel(CHANNEL_ID)
     what = "Install requested" if manual else "Download finished"
     if len(exes) == 1:
-        text = f"<@{USER_ID}> {what}: `{folder.name}`\nRun `{exes[0].name}`?"
+        text = f"{ping()}{what}: `{folder.name}`\nRun `{exes[0].name}`?"
     else:
-        text = f"<@{USER_ID}> {what}: `{folder.name}`\nFound {len(exes)} exes. Pick exe to run:"
+        text = f"{ping()}{what}: `{folder.name}`\nFound {len(exes)} exes. Pick exe to run:"
     source = None if folder.is_file() else folder
-    await channel.send(text, view=PickView(exes, root, key, source=source, text=text))
+    await bot.post(text, view=PickView(exes, root, key, source=source, text=text))
     return "posted"
 
 
@@ -741,12 +750,12 @@ class InstallerBot(discord.Client):
                     f"I can't find an .exe or a folder at `{short(str(p), 200)}`.", ephemeral=True)
                 return
             result = await announce(p, manual=True)
-            msg = {"posted": "Posted in the channel: pick it there.",
+            msg = {"posted": "Posted in your DMs: pick it there." if in_dms() else "Posted in the channel: pick it there.",
                    "none": "I couldn't find an installer .exe in that folder.",
                    "repeat": "I'm already asking about that one, scroll up to the existing prompt."}[result]
             await interaction.response.send_message(msg, ephemeral=True)
 
-        @self.tree.command(name="clear", description="Delete all of the bot's messages in this channel")
+        @self.tree.command(name="clear", description="Delete all of the bot's messages in this channel or DM")
         async def clear(interaction: discord.Interaction):
             await interaction.response.defer(ephemeral=True)
             await interaction.followup.send(await self._clear(interaction), ephemeral=True)
@@ -754,16 +763,45 @@ class InstallerBot(discord.Client):
     async def _channel(self):
         return self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
 
+    async def _dm(self):
+        user = self.get_user(USER_ID) or await self.fetch_user(USER_ID)
+        return user.dm_channel or await user.create_dm()
+
+    async def post(self, content=None, **kwargs):
+        """Send a message to wherever the settings say: the channel, or the first user's DMs. If Discord refuses the DM,
+        it goes to the channel with a note, so nothing gets lost."""
+        if in_dms():
+            try:
+                return await (await self._dm()).send(content, **kwargs)
+            except (discord.Forbidden, discord.NotFound) as e:
+                print(f"dm: Discord refused it, using the channel instead: {type(e).__name__}: {e}")
+                note = ("⚠️ Discord didn't let me DM you, so I'm posting here. In this server's Privacy Settings, "
+                        "allow direct messages.")
+                content = f"<@{USER_ID}> {content or ''}\n{note}"
+        return await (await self._channel()).send(content, **kwargs)
+
+    async def show_destination(self):
+        """Posted after the tray switch, to show where messages go from now on (and that DMs get through)."""
+        await self.post(f"{ping()}I'll post here from now on.", delete_after=60)
+
     async def _say(self, text, delete_after=None):
-        return await (await self._channel()).send(text, delete_after=delete_after)
+        return await self.post(text, delete_after=delete_after)
 
     async def _unsay(self, message_id):
-        await (await self._channel()).get_partial_message(message_id).delete()
+        # The setting may have changed since it was posted, or the DM was refused: look in both places.
+        places = [self._dm, self._channel] if in_dms() else [self._channel, self._dm]
+        for n, place in enumerate(places):
+            try:
+                await (await place()).get_partial_message(message_id).delete()
+                return
+            except discord.HTTPException:
+                if n == len(places) - 1:
+                    raise
 
     async def _clear(self, interaction):
         """Delete this bot's messages that were in the channel when /clear was used. Returns what to tell the user."""
         # Without this permission Discord returns an empty history instead of an error.
-        if not interaction.app_permissions.read_message_history:
+        if interaction.guild_id is not None and not interaction.app_permissions.read_message_history:
             return "I need the **Read Message History** permission in this channel to find my messages."
         if self._clearing:
             return "I'm already clearing messages."
@@ -789,7 +827,7 @@ class InstallerBot(discord.Client):
             return "Discord doesn't let me read this channel."
         finally:
             self._clearing = False
-        if interaction.channel_id == CHANNEL_ID:
+        if interaction.guild_id is None or interaction.channel_id == CHANNEL_ID:
             # Those prompts are gone, so the same download may be announced again.
             for entry in _announced.values():
                 if entry[0] < started:
@@ -803,21 +841,23 @@ class InstallerBot(discord.Client):
         return text
 
     async def _offer_update(self, upd):
-        await (await self._channel()).send(
-            f"<@{USER_ID}> Update available: **{upd.label}** (you have {updater.current_label()}).",
+        await self.post(
+            f"{ping()}Update available: **{upd.label}** (you have {updater.current_label()}).",
             view=UpdateOffer(self.updater, upd))
 
     async def on_ready(self):
-        # Register the slash commands in the server that holds the channel (instant, unlike global commands).
+        # Global commands work both in the server and in DMs. Older versions registered them in the server instead;
+        # those copies are removed, or every command would be listed twice.
         if not self._synced:
             try:
-                channel = await self._channel()
-                self.tree.copy_global_to(guild=channel.guild)
-                await self.tree.sync(guild=channel.guild)
+                await self.tree.sync()
                 self._synced = True
                 print("Slash commands ready: /downloads, /add, /install, /update, /clear")
+                guild = (await self._channel()).guild
+                self.tree.clear_commands(guild=guild)
+                await self.tree.sync(guild=guild)
             except discord.Forbidden:
-                print("Couldn't register slash commands: the bot needs the 'applications.commands' scope. "
+                print("Slash commands may be missing in your server: the bot needs the 'applications.commands' scope. "
                       "Re-invite it with that scope ticked (README, step 2).")
             except Exception as e:
                 print(f"Couldn't register slash commands: {type(e).__name__}: {e}")
