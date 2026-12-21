@@ -34,6 +34,8 @@ USER_ID = USER_IDS[0]
 PORT = int(CFG.get("port", 8765))
 # "Install to ..." button puts the installer's default folder name under this root.
 INSTALL_ROOT = ntpath.normpath(CFG.get("default_install_root") or "C:\\Games")
+# A second button offers the same folder under Program Files. ProgramW6432 is the 64-bit one in any process.
+PROGRAM_FILES = os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles") or "C:\\Program Files"
 # Remove the bot's message from the channel a little while after the installer finishes (or is skipped/stopped).
 DELETE_WHEN_DONE = bool(CFG.get("delete_when_done", True))
 DELETE_DELAY = float(CFG.get("delete_delay_seconds", 15))
@@ -339,6 +341,24 @@ class TextModal(discord.ui.Modal):
         await self.ctl.act(interaction, self.ctl.session.set_text, self.idx, self.input.value)
 
 
+def install_targets(value):
+    """Folders to offer as "Install to ..." buttons for an install-path field: the installer's own default folder
+    name under the games folder and under Program Files. Leaves out duplicates and the path that's already set."""
+    if not PATH_RE.match(value or ""):
+        return []
+    current = value.rstrip("\\/")
+    name = ntpath.basename(current)
+    if not name or name.endswith(":"):
+        return []
+    out, seen = [], {current.lower()}
+    for root in (INSTALL_ROOT, PROGRAM_FILES):
+        target = ntpath.join(root, name)
+        if target.lower() not in seen:
+            seen.add(target.lower())
+            out.append(target)
+    return out
+
+
 class Panel(OwnerView):
     def __init__(self, ctl):
         super().__init__(timeout=None)
@@ -402,24 +422,21 @@ class Panel(OwnerView):
             b.callback = on_edit
             self._add(b)
 
-            # Path chooser: offer "install to <root>\<installer's default folder name>".
+            # Path chooser: quick picks for the first path field on the page.
             if not path_done and PATH_RE.match(it.value or ""):
                 path_done = True
-                current = it.value.rstrip("\\/")
-                name = ntpath.basename(current)
-                if name and not name.endswith(":"):
-                    target = ntpath.join(INSTALL_ROOT, name)
-                    if target.lower() != current.lower():
-                        pb = discord.ui.Button(
-                            label=short(f"📁 Install to {target}", 80),
-                            style=discord.ButtonStyle.success,
-                        )
+                for target in install_targets(it.value):
+                    in_games = target.lower().startswith(INSTALL_ROOT.rstrip("\\").lower() + "\\")
+                    pb = discord.ui.Button(
+                        label=short(f"📁 Install to {target}", 80),
+                        style=discord.ButtonStyle.success if in_games else discord.ButtonStyle.primary,
+                    )
 
-                        async def on_default(interaction, i=i, target=target):
-                            await ctl.act(interaction, s.set_text, i, target)
+                    async def on_target(interaction, i=i, target=target):
+                        await ctl.act(interaction, s.set_text, i, target)
 
-                        pb.callback = on_default
-                        self._add(pb)
+                    pb.callback = on_target
+                    self._add(pb)
 
         for i, it in buttons[:10]:
             label = it.text or "(button)"

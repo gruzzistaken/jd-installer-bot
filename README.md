@@ -10,7 +10,8 @@ fields. You click in Discord, the bot clicks in the installer, and the message u
 - **Works with archives.** It triggers after JDownloader *extracts* a download, so installers inside rar/zip/7z files are found.
 - **Mirrors the installer.** Buttons (Next, Install, ...), checkboxes, radio buttons, component trees and text fields.
   A **Screenshot** button covers pages that can't be read. It shows only the installer, even when other windows cover it.
-- **Picks the install folder.** Type any path (✏️), or press the green **Install to C:\Games\<default folder name>** button.
+- **Picks the install folder.** Type any path (✏️), or press **Install to C:\Games\<default folder name>** or
+  **Install to C:\Program Files\<default folder name>**.
 - **Tracks and controls JDownloader.** `/downloads` opens a live panel with every package's progress, speed and ETA,
   Start / Pause / Stop buttons, per-package Pause, Force start and Remove, and a file list. `/add` (or the panel's
   **Add links** button) adds links. See *Control JDownloader from Discord* below.
@@ -139,7 +140,7 @@ They live in `C:\ProgramData\JDInstallerBot\config.json` (tray icon > Edit setti
 | `token` | Your bot token. Keep it private. | |
 | `channel_id` | Channel the bot posts in. | |
 | `user_ids` | Discord users allowed to click. The first one gets the ping. Only list people you trust. | |
-| `default_install_root` | Root for the green "Install to" button. | `C:\Games` |
+| `default_install_root` | Root for the green "Install to" button. The blue one always uses Program Files. | `C:\Games` |
 | `delete_when_done` | Delete the bot's message after the installer finishes, is stopped or is skipped. | `true` |
 | `delete_delay_seconds` | How long to wait before deleting. | `15` |
 | `port` | Local port the notifier talks to. | `8765` |
