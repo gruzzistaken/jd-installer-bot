@@ -2,6 +2,7 @@
 installer's buttons / checkboxes / text fields as Discord components so you can click through it."""
 import asyncio
 import io
+import os
 import ntpath
 import re
 import time
@@ -17,6 +18,7 @@ import appconfig
 import downloads
 import jd as jdapi
 import installer_ui as ui
+import mover
 
 appconfig.setup_logging()
 try:
@@ -86,10 +88,14 @@ def find_exes(folder: Path):
 
 
 class PickView(OwnerView):
-    def __init__(self, exes, root, key=None):
+    """The first prompt: run an exe, or (for a folder) move the folder somewhere first."""
+
+    def __init__(self, exes, root, key=None, source=None, text=None):
         super().__init__(timeout=None)
-        self.exes = exes
-        self.key = key
+        self.exes, self.root, self.key = exes, root, key
+        self.source = source          # the folder, when this isn't just a single .exe
+        self.text = text              # the message text, kept so Cancel can put the prompt back
+        self.msg = None
 
         if len(exes) == 1:
             run_btn = discord.ui.Button(label="Run it", style=discord.ButtonStyle.success)
@@ -118,6 +124,24 @@ class PickView(OwnerView):
             sel.callback = on_pick
             self.add_item(sel)
 
+        if source is not None:
+            move_btn = discord.ui.Button(label=short(f"📁 Move to {INSTALL_ROOT}", 80),
+                                         style=discord.ButtonStyle.primary)
+
+            async def on_move_default(interaction):
+                await self.ask_move(interaction, INSTALL_ROOT)
+
+            move_btn.callback = on_move_default
+            self.add_item(move_btn)
+
+            custom = discord.ui.Button(label="✏️ Move to…", style=discord.ButtonStyle.secondary)
+
+            async def on_move_custom(interaction):
+                await interaction.response.send_modal(MoveModal(self))
+
+            custom.callback = on_move_custom
+            self.add_item(custom)
+
         skip = discord.ui.Button(label="Skip", style=discord.ButtonStyle.secondary)
 
         async def on_skip(interaction):
@@ -127,6 +151,76 @@ class PickView(OwnerView):
 
         skip.callback = on_skip
         self.add_item(skip)
+
+    # ---- moving the folder -------------------------------------------------------------
+
+    async def ask_move(self, interaction, dest_root):
+        """Check the move, then ask for a final yes (it shows what will be moved and where)."""
+        dest_root = os.path.normpath(str(dest_root).strip().strip('"')) if dest_root else ""
+        message = interaction.message
+        if not interaction.response.is_done():
+            await interaction.response.defer()
+        problem = mover.problem(self.source, dest_root)
+        if problem:
+            await interaction.followup.send(problem, ephemeral=True)
+            return
+        loop = asyncio.get_running_loop()
+        count, total, capped = await loop.run_in_executor(None, mover.folder_stats, self.source)
+        size = f"{total / 1024 ** 3:.1f} GB" if total >= 1024 ** 3 else f"{total / 1024 ** 2:.0f} MB"
+        more = "+" if capped else ""
+        target = mover.target_for(self.source, dest_root)
+        await message.edit(
+            content=(f"Move `{self.source}`\n({count}{more} files, {size})\nto `{target}`?\n"
+                     f"The download folder is removed from its old place; JDownloader will no longer find the files there."),
+            view=ConfirmMove(self, message, dest_root))
+
+    async def do_move(self, message, dest_root):
+        loop = asyncio.get_running_loop()
+        await message.edit(content=f"Moving `{self.source.name}` to `{dest_root}`…", view=None)
+        try:
+            new_path = await loop.run_in_executor(None, mover.move, self.source, dest_root)
+        except Exception as e:
+            traceback.print_exc()
+            await message.edit(content=f"{self.text}\n\n⚠️ Couldn't move it: {short(str(e), 300)}", view=self)
+            return
+        print(f"move: {self.source} -> {new_path}")
+        mark_answered(self.key)
+        exes = await loop.run_in_executor(None, find_exes, new_path)
+        head = f"✅ Moved to `{new_path}`"
+        if not exes:
+            await message.edit(content=f"{head}\nNo installer found in it.", view=None)
+            schedule_cleanup(message)
+            return
+        text = f"<@{USER_ID}> {head}\n" + (
+            f"Run `{exes[0].name}`?" if len(exes) == 1 else f"Found {len(exes)} exes. Pick exe to run:")
+        await message.edit(content=text, view=PickView(exes, new_path, None, source=None, text=text))
+
+
+class ConfirmMove(OwnerView):
+    def __init__(self, pick, message, dest_root):
+        super().__init__(timeout=None)
+        self.pick, self.message, self.dest_root = pick, message, dest_root
+
+    @discord.ui.button(label="Yes, move it", style=discord.ButtonStyle.success)
+    async def yes(self, interaction, button):
+        await interaction.response.defer()
+        await self.pick.do_move(self.message, self.dest_root)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction, button):
+        await interaction.response.edit_message(content=self.pick.text, view=self.pick)
+
+
+class MoveModal(discord.ui.Modal):
+    def __init__(self, pick):
+        super().__init__(title="Move this folder into…")
+        self.pick = pick
+        self.dest = discord.ui.TextInput(label="Folder to move it into", default=INSTALL_ROOT, max_length=250)
+        self.add_item(self.dest)
+
+    async def on_submit(self, interaction):
+        await self.pick.ask_move(interaction, self.dest.value)
+
 
 
 def schedule_cleanup(message):
@@ -188,7 +282,8 @@ async def announce(folder: Path, manual=False):
         text = f"<@{USER_ID}> {what}: `{folder.name}`\nRun `{exes[0].name}`?"
     else:
         text = f"<@{USER_ID}> {what}: `{folder.name}`\nFound {len(exes)} exes. Pick exe to run:"
-    await channel.send(text, view=PickView(exes, root, key))
+    source = None if folder.is_file() else folder
+    await channel.send(text, view=PickView(exes, root, key, source=source, text=text))
     return "posted"
 
 

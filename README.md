@@ -15,6 +15,8 @@ fields. You click in Discord, the bot clicks in the installer, and the message u
   Start / Pause / Stop buttons, per-package Pause, Force start and Remove, and a file list. `/add` (or the panel's
   **Add links** button) adds links. See *Control JDownloader from Discord* below.
 - **Cleans up.** The bot deletes its message 15 seconds after the installer finishes, is stopped or is skipped.
+- **Moves the download for you.** When the download is a folder, the prompt also has **📁 Move to C:\Games** and **✏️ Move to…**
+  buttons. You can still run any exe in it, or move the folder first and then run the exes from its new location.
 - **Real Stop.** Installers usually grey out Cancel while installing, so the panel's **⏹ Stop** offers **Kill installer** (force-quits the installer and only the processes it started) or **Stop watching**.
 - **Tray icon.** Shows the connection status, with Edit settings, View log, Restart, Stop and Uninstall.
 - **One-file installer.** Python and every library are bundled, so there is nothing else to install.
@@ -52,6 +54,19 @@ The installer puts a file with the right paths in the Start menu: **JD Installer
 
 Using both entries is safe: a folder holding only archives has no exe yet, so the bot stays quiet until extraction finishes.
 The bot searches subfolders, but it won't find the exe if you extract to a folder outside the download folder.
+
+## Moving a downloaded folder
+For a download that's a folder (not a lone `.exe`), the first prompt has these buttons next to **Run it** / **Pick exe to run** and **Skip**:
+- **📁 Move to C:\Games** moves the whole folder to `C:\Games\<folder name>`. The root is your `default_install_root` setting.
+- **✏️ Move to…** asks for any other folder and moves it to `<that folder>\<folder name>`.
+
+The bot shows what will be moved (file count and size) and where, and asks **Yes, move it** / **Cancel** first. After a move the
+prompt comes back pointing at the new location, so you can still pick an exe to run. Details:
+- It never overwrites: if the target already exists, nothing happens.
+- It refuses to move your whole Downloads, Desktop, Documents or user folder (a sign that JDownloader saves everything in one folder), a drive root, or a folder into itself.
+- Moving to another drive copies and then deletes, so a big folder can take a while.
+- JDownloader won't find the files in their old place afterwards, so it may show the package as missing.
+- The buttons also appear for `/install` and the right-click menu when you give a folder, but not for a single `.exe`.
 
 ## Run an installer that's already on your PC
 You don't need a JDownloader download. Any of these posts the usual "Run it?" / "Pick exe to run" prompt in your channel:
