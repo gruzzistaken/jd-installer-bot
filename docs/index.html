@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JD Installer Bot</title>
+<meta name="description" content="A Discord bot that asks which installer to run after a JDownloader download, then mirrors the installer's pages as buttons so you can click through it from Discord.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#E9EDF2; --panel:#F7F9FB; --ink:#14202F; --muted:#4A5968; --line:#C5CED8;
+  --banner:#17263F; --blue:#2B63D9; --blue-ink:#fff; --green:#1F8F55;
+  --code-bg:#14202F; --code-ink:#DCE6F2;
+  --sans:"Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --paper:#0F1722; --panel:#172131; --ink:#E6ECF3; --muted:#9AA8B7; --line:#28364A;
+    --banner:#0A1220; --blue:#5B8CFF; --blue-ink:#0B1426; --green:#3FB97A;
+    --code-bg:#0A1220; --code-ink:#DCE6F2;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#0F1722; --panel:#172131; --ink:#E6ECF3; --muted:#9AA8B7; --line:#28364A;
+  --banner:#0A1220; --blue:#5B8CFF; --blue-ink:#0B1426; --green:#3FB97A;
+  --code-bg:#0A1220; --code-ink:#DCE6F2;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 17px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--blue)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px;border-radius:4px}
+.wrap{max-width:1160px;margin:0 auto;padding:0 20px}
+
+/* top bar */
+.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:18px 0}
+.brand{white-space:nowrap;font-weight:800;letter-spacing:-.01em;text-decoration:none;color:var(--ink)}
+.bar nav{display:flex;gap:22px;flex-wrap:wrap}
+.bar nav a{color:var(--muted);text-decoration:none;font-weight:500}
+.bar nav a:hover{color:var(--ink)}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:48px;align-items:start;padding:36px 0 72px}
+h1{font-size:clamp(2.4rem,5.2vw,4rem);line-height:1.02;letter-spacing:-.035em;font-weight:800;margin:0 0 20px}
+.lead{font-size:1.15rem;color:var(--muted);max-width:34em;margin:0 0 28px}
+.actions{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.btn{display:inline-block;padding:13px 22px;border-radius:6px;font:700 1rem var(--sans);text-decoration:none;border:2px solid var(--blue)}
+.btn.primary{background:var(--blue);color:var(--blue-ink)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost{color:var(--blue);background:transparent}
+.btn.ghost:hover{background:color-mix(in srgb,var(--blue) 10%,transparent)}
+.fine{font-size:.92rem;color:var(--muted);max-width:36em;margin:0}
+
+/* the demo: a mock of the Discord message the bot keeps updating */
+.demo{margin:8px 0 0}
+#stage{min-height:236px}
+.chat{background:#313338;border-radius:10px;padding:18px 18px 16px;color:#dbdee1;font:400 15px/1.45 var(--sans);box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 18px 40px -18px rgba(10,18,32,.55)}
+.chat .who{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.avatar{width:38px;height:38px;border-radius:50%;background:var(--blue);color:var(--blue-ink);display:grid;place-items:center;font-weight:800;font-size:14px}
+.chat .name{font-weight:700;color:#f2f3f5}
+.chat .tag{font-size:11px;font-weight:700;background:#5865f2;color:#fff;border-radius:3px;padding:1px 5px;margin-left:6px}
+.chat .ping{background:rgba(88,101,242,.3);color:#c9d0ff;border-radius:3px;padding:0 3px}
+.embed{background:#2b2d31;border-left:4px solid var(--blue);border-radius:4px;padding:12px 14px;margin:8px 0 10px;min-height:128px}
+.embed h3{margin:0 0 6px;font-size:15px;font-weight:700;color:#f2f3f5}
+.embed p{margin:0 0 8px;white-space:pre-wrap}
+.embed .meta{color:#b5bac1;font-size:13px}
+.progress{height:8px;border-radius:4px;background:#1e1f22;overflow:hidden;margin:8px 0}
+.progress i{display:block;height:100%;width:0;background:var(--blue);transition:width .2s linear}
+.items{display:grid;gap:6px;margin:8px 0 0}
+.chk,.rad{display:flex;align-items:center;gap:9px;text-align:left;width:100%;background:#1e1f22;color:#dbdee1;border:1px solid #3b3d44;border-radius:4px;padding:7px 10px;font:inherit;cursor:pointer}
+.chk[disabled],.rad[disabled]{opacity:.55;cursor:default}
+.box{width:16px;height:16px;border:2px solid #80848e;border-radius:3px;display:grid;place-items:center;font-size:11px;line-height:1;flex:none}
+.rad .box{border-radius:50%}
+.on .box{background:var(--blue);border-color:var(--blue);color:var(--blue-ink)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.dbtn{font:600 14px var(--sans);border:0;border-radius:4px;padding:7px 14px;color:#fff;cursor:pointer;background:#4e5058}
+.dbtn:hover:not([disabled]){filter:brightness(1.12)}
+.dbtn[disabled]{opacity:.45;cursor:default}
+.dbtn.ok{background:#248046}.dbtn.pri{background:#5865f2}.dbtn.bad{background:#da373c}
+.demo figcaption{font-size:.9rem;color:var(--muted);margin-top:12px}
+.replay{margin-left:8px;color:var(--blue);background:none;border:0;font:inherit;text-decoration:underline;cursor:pointer;padding:0}
+
+/* sections */
+section{padding:56px 0;border-top:1px solid var(--line)}
+h2{font-size:clamp(1.6rem,3vw,2.2rem);letter-spacing:-.025em;line-height:1.15;margin:0 0 28px}
+.cols{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:48px}
+.cols>h2{margin:0}
+.flow{list-style:none;margin:0;padding:0;display:grid;gap:0;counter-reset:s}
+.flow li{counter-increment:s;display:grid;grid-template-columns:44px 1fr;gap:6px 16px;padding:18px 0;border-bottom:1px solid var(--line)}
+.flow li:first-child{padding-top:0}
+.flow li::before{content:counter(s);grid-row:1 / span 2;width:34px;height:34px;border-radius:50%;background:var(--banner);color:#fff;display:grid;place-items:center;font-weight:700}
+.flow b{font-size:1.1rem}
+.flow li>*{min-width:0}
+.flow span{color:var(--muted);max-width:38em}
+
+dl{margin:0;display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,3fr);gap:0}
+dt,dd{margin:0;padding:18px 0;border-bottom:1px solid var(--line)}
+dt{font-weight:700;padding-right:24px}
+dd{color:var(--muted);max-width:44em}
+dt:first-of-type,dt:first-of-type+dd{padding-top:0}
+code{font:400 .9em var(--mono);background:color-mix(in srgb,var(--ink) 9%,transparent);padding:1px 6px;border-radius:4px}
+pre{max-width:100%;background:var(--code-bg);color:var(--code-ink);border-radius:8px;padding:16px 18px;overflow:auto;margin:12px 0 0;font:400 14px/1.55 var(--mono)}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+.copy{margin-top:10px;font:600 14px var(--sans);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px 14px;cursor:pointer}
+.copy:hover{border-color:var(--blue)}
+
+.setup{list-style:none;margin:0;padding:0;display:grid;gap:26px;counter-reset:t}
+.setup li{counter-increment:t;position:relative;padding-left:48px}
+.setup li::before{content:counter(t);position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50%;background:var(--banner);color:#fff;display:grid;place-items:center;font-weight:700}
+.setup .st{display:block;font-weight:700;font-size:1.1rem;margin-bottom:2px}
+.setup li,.setup li>div{min-width:0}
+.setup p{margin:0;color:var(--muted);max-width:44em}
+
+.safe{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 48px;margin:0;padding:0;list-style:none}
+.safe li{border-left:3px solid var(--blue);padding-left:16px}
+.safe b{display:block}
+.safe span{color:var(--muted)}
+
+footer{border-top:1px solid var(--line);padding:32px 0 56px;color:var(--muted);font-size:.95rem}
+footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-between}
+
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:32px;padding-bottom:48px}
+  .cols{grid-template-columns:1fr;gap:20px}
+  dl{grid-template-columns:1fr}
+  dt{padding-bottom:0;border-bottom:0}
+  dd{padding-top:4px}
+  dt:first-of-type+dd{padding-top:4px}
+  .safe{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.progress i{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="bar">
+    <a class="brand" href="#top">JD Installer Bot</a>
+    <nav aria-label="Page">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#setup">Set up</a>
+      <a href="https://github.com/gruzzistaken/jd-installer-bot">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <div class="hero">
+      <div>
+        <h1>Click through installers from Discord</h1>
+        <p class="lead">When JDownloader finishes a download, the bot asks which installer to run in your private Discord server. Then it shows each page of the installer as buttons and checkboxes. You click in Discord, it clicks in the installer.</p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/gruzzistaken/jd-installer-bot/releases/download/latest-build/JDInstallerBot-Setup-dev.exe">Download for Windows</a>
+          <a class="btn ghost" href="https://github.com/gruzzistaken/jd-installer-bot">View on GitHub</a>
+        </div>
+        <p class="fine">Windows 10 and 11. The installer isn't code-signed, so SmartScreen may ask you to choose More info, then Run anyway.</p>
+      </div>
+
+      <figure class="demo" aria-labelledby="demo-cap">
+        <div class="chat" id="chat" aria-live="polite">
+          <div class="who"><div class="avatar" aria-hidden="true">JD</div><div><span class="name">Installer Bot</span><span class="tag">BOT</span></div></div>
+          <div id="stage"></div>
+        </div>
+        <figcaption id="demo-cap">Try it. This is a simulation of the panel the bot keeps updating in your channel, and nothing is installed.<button class="replay" id="replay" type="button" hidden>Start over</button></figcaption>
+      </figure>
+    </div>
+
+    <section id="how">
+      <div class="cols">
+        <h2>How it works</h2>
+        <ol class="flow">
+          <li><b>JDownloader finishes</b><span>A small script in JDownloader's Event Scripter tells the bot when an archive has been extracted, or a package has finished.</span></li>
+          <li><b>The bot asks you</b><span>You get a ping with "Run setup.exe?" or a list to pick from. Nothing runs until you press a button.</span></li>
+          <li><b>You drive the installer</b><span>Each wizard page appears in Discord: Next, Install, checkboxes, options and text fields. The message updates as the installer moves on, and deletes itself when it's done.</span></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="cols">
+        <h2>What you can do</h2>
+        <dl>
+          <dt>Fill in every page</dt>
+          <dd>Buttons, checkboxes, radio options, component lists and text fields show up as Discord controls. A Screenshot button covers pages the bot can't read.</dd>
+          <dt>Choose where it installs</dt>
+          <dd>Type any path, or press <code>Install to C:\Games\Dummy Game</code>, which keeps the installer's own default folder name under your games folder.</dd>
+          <dt>Move the download first</dt>
+          <dd>For a downloaded folder, move the whole thing to <code>C:\Games</code> or any other folder, with a confirmation. You can still run its installers afterwards.</dd>
+          <dt>Watch and control JDownloader</dt>
+          <dd><code>/downloads</code> opens a live panel with progress, speed and time left, plus start, pause and stop, per-package controls and a file list. <code>/add</code> adds links.</dd>
+          <dt>Install things you already have</dt>
+          <dd>Right-click a folder or an <code>.exe</code> in Explorer and choose Install with JD Installer Bot, or use <code>/install</code> in Discord.</dd>
+          <dt>Stop an install for real</dt>
+          <dd>Installers grey out Cancel while they install, so Stop offers <b>Kill installer</b>, which force-quits only the processes the bot started.</dd>
+          <dt>Runs on your PC</dt>
+          <dd>A tray icon shows the connection and has Edit settings, Restart, Stop and Uninstall. Python and every library are bundled into the setup file.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section id="setup">
+      <div class="cols">
+        <h2>Set it up</h2>
+        <ol class="setup">
+          <li><div><span class="st">Create your own bot</span><p>At the Discord Developer Portal, make an application, add a bot and copy its token. No privileged intents are needed. Everyone who uses this runs their own bot.</p></div></li>
+          <li><div><span class="st">Add it to your server</span><p>In OAuth2, tick the scopes <code>bot</code> and <code>applications.commands</code>. Give it View Channels, Send Messages, Embed Links and Attach Files. Then turn on Developer Mode in Discord and copy your channel ID and user ID.</p></div></li>
+          <li><div><span class="st">Run the Windows installer</span><p>Download it from the button above or the <a href="https://github.com/gruzzistaken/jd-installer-bot/releases">Releases page</a>. It asks for the token and IDs, and can start the bot at sign-in.</p></div></li>
+          <li><div><span class="st">Connect JDownloader</span><p>In Settings, Extensions, Event Scripter, add a script with the trigger <b>Archive Extraction Finished</b>. Add it again with <b>Package Finished</b> for downloads that are a plain <code>.exe</code>. Leave "Synchronous execution" unticked. The same code works for both.</p>
+<pre><code id="snip">var folder = null;
+try { folder = String(archive.getFolder()); } catch (e) {}
+if (!folder) { try { folder = String(package.getDownloadFolder()); } catch (e) {} }
+if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd-notify.exe", folder); }</code></pre>
+<button class="copy" id="copy" type="button">Copy script</button></div></li>
+        </ol>
+      </div>
+      <p class="fine" style="margin-top:28px">The full guide, with settings and troubleshooting, is in the <a href="https://github.com/gruzzistaken/jd-installer-bot#readme">README</a>. For <code>/downloads</code> and <code>/add</code>, also enable the Deprecated API in JDownloader's Advanced Settings under RemoteAPI.</p>
+    </section>
+
+    <section id="safety">
+      <div class="cols">
+        <h2>Safety</h2>
+        <ul class="safe">
+          <li><b>Only you can click</b><span>Only the Discord user IDs in your settings can press anything. Whoever is listed can run programs on that PC, so list people you trust.</span></li>
+          <li><b>Nothing runs on its own</b><span>The bot always asks first. Downloaded programs can be malware, so only run ones you trust.</span></li>
+          <li><b>Your token stays with you</b><span>It's stored on your PC and never committed. The bot's local endpoint only listens on 127.0.0.1.</span></li>
+          <li><b>Open source</b><span>MIT licensed, so you can read exactly what it does. Antivirus tools sometimes flag programs packaged with PyInstaller; you can also run it from source.</span></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>MIT license, Copyright 2026 Gruzz</span>
+    <span>Also by Gruzz: <a href="https://github.com/gruzzistaken/playnite-jdownloader-progress">JDownloader progress for Playnite</a></span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var stage = document.getElementById("stage");
+  var replayBtn = document.getElementById("replay");
+  var timer = null;
+  var S = {};
+
+  function reset() { S = { page: "prompt", accept: false, always: true, lang: true, tex: false, shortcut: true, start: true, usage: false, path: "C:\\Games\\Dummy Game", pct: 0 }; if (timer) { clearInterval(timer); timer = null; } replayBtn.hidden = true; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function btn(label, cls, act, dis) { return '<button type="button" class="dbtn ' + (cls || "") + '" data-act="' + act + '"' + (dis ? " disabled" : "") + ">" + label + "</button>"; }
+  function chk(label, key, locked) { return '<button type="button" class="chk' + (S[key] ? " on" : "") + '" data-act="toggle:' + key + '"' + (locked ? " disabled" : "") + ' role="checkbox" aria-checked="' + !!S[key] + '"><span class="box">' + (S[key] ? "&#10003;" : "") + "</span>" + label + "</button>"; }
+  function rad(label, on, act) { return '<button type="button" class="rad' + (on ? " on" : "") + '" data-act="' + act + '" role="radio" aria-checked="' + on + '"><span class="box">' + (on ? "&#9679;" : "") + "</span>" + label + "</button>"; }
+  function embed(title, body, items, buttons, extra) {
+    return '<div class="embed"><h3>' + title + "</h3>" + (body ? "<p>" + body + "</p>" : "") + (extra || "") + (items ? '<div class="items">' + items + "</div>" : "") + "</div>" + '<div class="row">' + buttons + "</div>";
+  }
+
+  var pages = {
+    prompt: function () {
+      return '<p><span class="ping">@you</span> Download finished: <b>Cool.Game</b><br>Found 2 exes. Pick exe to run:</p>' +
+        '<div class="row" style="margin-bottom:8px">' + btn("Run setup.exe", "ok", "go:welcome") + "</div>" +
+        '<div class="row">' + btn("Move to C:\\Games", "pri", "go:move") + btn("Move to…", "", "noop", true) + btn("Skip", "", "go:skipped") + "</div>";
+    },
+    move: function () {
+      return '<p>Move <code>D:\\Downloads\\Cool.Game</code><br>(212 files, 3.4 GB)<br>to <code>C:\\Games\\Cool.Game</code>?</p><div class="row">' + btn("Yes, move it", "ok", "go:moved") + btn("Cancel", "", "go:prompt") + "</div>";
+    },
+    moved: function () {
+      return '<p><span class="ping">@you</span> Moved to <code>C:\\Games\\Cool.Game</code><br>Found 2 exes. Pick exe to run:</p><div class="row">' + btn("Run setup.exe", "ok", "go:welcome") + btn("Skip", "", "go:skipped") + "</div>";
+    },
+    skipped: function () { return "<p>Skipped.</p>"; },
+    welcome: function () {
+      return embed("Dummy Game Setup", "Welcome to the Dummy Game Setup Wizard.", "", btn("Next &gt;", "ok", "go:license") + btn("Cancel", "bad", "go:cancelled") + btn("Screenshot", "", "noop", true) + btn("Stop", "bad", "go:stop"));
+    },
+    license: function () {
+      return embed("Dummy Game Setup", "License Agreement", rad("I accept the terms of the License Agreement", S.accept, "accept:1") + rad("I do not accept the terms of the License Agreement", !S.accept, "accept:0"),
+        btn("&lt; Back", "", "go:welcome") + btn("Next &gt;", "ok", "go:components", !S.accept) + btn("Cancel", "bad", "go:cancelled"));
+    },
+    components: function () {
+      return embed("Dummy Game Setup", "Choose components", chk("Game files (required)", "always", true) + chk("Extra language packs", "lang") + chk("High-res textures (optional)", "tex"),
+        btn("&lt; Back", "", "go:license") + btn("Next &gt;", "ok", "go:folder") + btn("Cancel", "bad", "go:cancelled"));
+    },
+    folder: function () {
+      return embed("Dummy Game Setup", "Choose Install Location", "", btn("✏️ " + esc(S.path), "", "noop", true) + btn("📁 Install to C:\\Games\\Dummy Game", "ok", "path:C:\\Games\\Dummy Game") + btn("📁 Install to D:\\Apps\\Dummy Game", "pri", "path:D:\\Apps\\Dummy Game"),
+        btn("&lt; Back", "", "go:components") + btn("Next &gt;", "ok", "go:options") + btn("Cancel", "bad", "go:cancelled"));
+    },
+    options: function () {
+      return embed("Dummy Game Setup", "Options. Will install to <code>" + esc(S.path) + "</code>", chk("Create a desktop shortcut", "shortcut") + chk("Add to the Start menu", "start") + chk("Send anonymous usage data", "usage"),
+        btn("&lt; Back", "", "go:folder") + btn("Install", "ok", "go:progress") + btn("Cancel", "bad", "go:cancelled"));
+    },
+    progress: function () {
+      return embed("Dummy Game Setup", "Installing…", "", btn("&lt; Back", "", "noop", true) + btn("Cancel", "bad", "noop", true) + btn("Stop", "bad", "go:stop"),
+        '<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + S.pct + '"><i style="width:' + S.pct + '%"></i></div><p class="meta">Cancel is greyed out by the installer. Stop can still end it.</p>');
+    },
+    stop: function () {
+      return '<p>Stop what?<br><b>Kill installer</b> force-quits it right now.<br><b>Stop watching</b> leaves it running.</p><div class="row">' + btn("Kill installer", "bad", "go:killed") + btn("Stop watching", "", "go:watching") + btn("Cancel", "", "go:back") + "</div>";
+    },
+    done: function () {
+      return embed("Dummy Game Setup", "Completed. Dummy Game was installed to <code>" + esc(S.path) + "</code>.", "", btn("Finish", "ok", "go:finished"));
+    },
+    finished: function () { return "<p>Installer window closed, probably finished ✅</p><p class='meta' style='color:#b5bac1'>The bot deletes this message a few seconds later.</p>"; },
+    cancelled: function () { return "<p>Installer window closed, probably finished ✅</p>"; },
+    killed: function () { return "<p>Installer killed ⛔</p>"; },
+    watching: function () { return "<p>Session ended. The installer was left running.</p>"; }
+  };
+  var terminal = { skipped: 1, finished: 1, cancelled: 1, killed: 1, watching: 1 };
+
+  function render() {
+    stage.innerHTML = pages[S.page]();
+    replayBtn.hidden = !terminal[S.page];
+  }
+  function go(p) {
+    if (timer) { clearInterval(timer); timer = null; }
+    if (p === "back") p = S.prev || "progress";
+    if (p === "stop") S.prev = S.page;
+    S.page = p;
+    if (p === "progress") {
+      S.pct = 0;
+      timer = setInterval(function () {
+        S.pct += 5;
+        if (S.pct >= 100) { clearInterval(timer); timer = null; S.page = "done"; render(); return; }
+        var bar = stage.querySelector(".progress i");
+        if (bar) { bar.style.width = S.pct + "%"; stage.querySelector(".progress").setAttribute("aria-valuenow", S.pct); }
+      }, 220);
+    }
+    render();
+  }
+
+  stage.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-act]");
+    if (!b || b.disabled) return;
+    var a = b.getAttribute("data-act").split(":");
+    var kind = a[0], arg = a.slice(1).join(":");
+    if (kind === "go") go(arg);
+    else if (kind === "toggle") { S[arg] = !S[arg]; render(); }
+    else if (kind === "accept") { S.accept = arg === "1"; render(); }
+    else if (kind === "path") { S.path = arg; render(); }
+  });
+  replayBtn.addEventListener("click", function () { reset(); render(); });
+
+  document.getElementById("copy").addEventListener("click", function () {
+    var btn = this, txt = document.getElementById("snip").textContent;
+    function done(ok) { btn.textContent = ok ? "Copied" : "Press Ctrl+C to copy"; setTimeout(function () { btn.textContent = "Copy script"; }, 1800); }
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { done(true); }, function () { done(false); });
+    else done(false);
+  });
+
+  reset(); render();
+})();
+</script>
+</body>
+</html>
