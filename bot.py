@@ -205,14 +205,24 @@ class ConfirmMove(OwnerView):
     def __init__(self, pick, message, dest_root):
         super().__init__(timeout=None)
         self.pick, self.message, self.dest_root = pick, message, dest_root
+        self.busy = False
 
     @discord.ui.button(label="Yes, move it", style=discord.ButtonStyle.success)
     async def yes(self, interaction, button):
+        # A double click would run the move twice: the second fails ("isn't a folder any more") and its error
+        # message would replace the success message. Only the first click counts.
+        if self.busy:
+            await interaction.response.defer()
+            return
+        self.busy = True
         await interaction.response.defer()
         await self.pick.do_move(self.message, self.dest_root)
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction, button):
+        if self.busy:
+            await interaction.response.defer()
+            return
         await interaction.response.edit_message(content=self.pick.text, view=self.pick)
 
 

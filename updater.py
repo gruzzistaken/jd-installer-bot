@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import traceback
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +39,7 @@ DEV_TAG = "latest-build"
 CHANNELS = ("stable", "dev")
 HEADERS = {"User-Agent": "jd-installer-bot-updater", "Accept": "application/vnd.github+json"}
 MIN_EXE_BYTES = 1_000_000
+LAUNCH_GRACE_S = 180   # after starting an installer, refuse another for this long
 
 
 class UpdateError(Exception):
@@ -132,9 +134,8 @@ async def find_update(channel):
     channel = channel if channel in CHANNELS else "stable"
     async with _session() as sess:
         if channel == "stable":
-            cur = parse_version(VERSION)
-            if cur is None:
-                return None     # a dev build never "updates" to an older numbered release
+            # A dev build counts as 0.0.0 here, so switching back to stable offers the newest numbered release.
+            cur = parse_version(VERSION) or (0, 0, 0)
             best = None
             for r in await _get_json(sess, f"{API}/releases?per_page=50") or []:
                 v = parse_version(r.get("tag_name"))
@@ -219,6 +220,9 @@ class UpdateManager:
         self.say, self.offer, self.is_busy = say, offer, is_busy
         self.lock = asyncio.Lock()
         self.offered = None
+        self.updating = False   # a download or installer launch is under way
+        self.attempted = set()  # labels whose installer was started since this bot started: never auto-applied again
+        self.launched_at = None # when the last installer was started (it takes a moment to stop this bot)
 
     # ---- settings are re-read each time, so tray changes apply right away --------------------------------
 
@@ -263,17 +267,36 @@ class UpdateManager:
         if self.is_busy():
             raise UpdateError("An installer session is open. Finish or stop it first, then update.")
         async with self.lock:
-            await self._say(f"⬆️ Updating JD Installer Bot to {upd.label}. I'll be back in a minute.")
-            try:
-                path = await download(upd)
-            except UpdateError as e:
-                await self._say(f"⚠️ The update to {upd.label} failed: {e} I'm still on {current_label()}.")
-                raise
-            appconfig.data_dir().mkdir(parents=True, exist_ok=True)
-            _marker_path().write_text(json.dumps(
-                {"label": upd.label, "sha": upd.sha, "from": current_label()}), encoding="utf-8")
-            print(f"update: starting {path} for {upd.label}")
-            launch_installer(path)
+            if self.updating:
+                raise UpdateError("An update is already in progress.")
+            if self.launched_at is not None and time.monotonic() - self.launched_at < LAUNCH_GRACE_S:
+                raise UpdateError("An update was started a moment ago. Give it a few minutes before trying again.")
+            self.updating = True
+        try:
+            await self._apply(upd)
+        finally:
+            self.updating = False
+
+    async def _apply(self, upd):
+        await self._say(f"⬆️ Updating JD Installer Bot to {upd.label}. I'll be back in a minute.")
+        try:
+            path = await download(upd)
+        except UpdateError as e:
+            await self._say(f"⚠️ The update to {upd.label} failed: {e} I'm still on {current_label()}.")
+            raise
+        appconfig.data_dir().mkdir(parents=True, exist_ok=True)
+        _marker_path().write_text(json.dumps(
+            {"label": upd.label, "sha": upd.sha, "from": current_label()}), encoding="utf-8")
+        print(f"update: starting {path} for {upd.label}")
+        self.attempted.add(upd.label)
+        launch_installer(path)
+        self.launched_at = time.monotonic()
+
+    def _auto_ok(self, label):
+        """Auto-apply only labels that haven't failed before and weren't already tried since this bot started.
+        If an installer fails before it stops the bot (e.g. elevation was refused), the bot keeps running; without
+        this it would re-download and retry every cycle. Such a label is offered instead."""
+        return label not in self.attempted and label not in self._failed()
 
     async def _say(self, text):
         try:
@@ -288,7 +311,7 @@ class UpdateManager:
             return text
         if self.is_busy():
             return text + " It will wait until your installer session is closed."
-        if self.auto() and upd.label not in self._failed():
+        if self.auto() and self._auto_ok(upd.label):
             try:
                 await self.apply(upd)
                 return f"Installing {upd.label}…"
@@ -306,7 +329,7 @@ class UpdateManager:
                 if upd is not None:
                     if self.is_busy():
                         wait = 300      # try again soon; don't touch the PC while an installer is being driven
-                    elif self.auto() and upd.label not in self._failed():
+                    elif self.auto() and self._auto_ok(upd.label):
                         try:
                             await self.apply(upd)
                         except UpdateError as e:
