@@ -53,6 +53,16 @@ The installer puts a file with the right paths in the Start menu: **JD Installer
 Using both entries is safe: a folder holding only archives has no exe yet, so the bot stays quiet until extraction finishes.
 The bot searches subfolders, but it won't find the exe if you extract to a folder outside the download folder.
 
+## Run an installer that's already on your PC
+You don't need a JDownloader download. Any of these posts the usual "Run it?" / "Pick exe to run" prompt in your channel:
+- **Right-click** a folder or an `.exe` in Explorer > **Install with JD Installer Bot**. (On Windows 11 it's under *Show more options*.
+  The setup wizard has a checkbox for this; re-run it to add or remove the menu entry.)
+- **`/install path:`** in Discord. Give it an installer `.exe`, or a folder that contains one, for example
+  `/install path:D:\Games\Setups\CoolGame`.
+- **PowerShell:** `& 'C:\Program Files\JD Installer Bot\jd-notify.exe' --manual 'D:\Games\Setups\CoolGame\setup.exe'`
+
+The bot must be running (tray icon). It still asks before running anything, and the installer's pages then appear in Discord as usual.
+
 ## Control JDownloader from Discord
 The bot can show your downloads and control them with two slash commands. They're owner-only, like everything else.
 
