@@ -59,6 +59,8 @@ Filename: "schtasks.exe"; Parameters: "/Create /TN ""JD Installer Bot"" /TR ""\"
 ; runascurrentuser: by default a postinstall program is started as the original, non-elevated user, which
 ; fails with "requires elevation" because the bot needs admin rights. The installer is already elevated.
 Filename: "{app}\jd-installer-bot.exe"; Description: "Start the bot now"; Flags: nowait postinstall skipifsilent runascurrentuser
+; Self-updates run this installer silently with /RESTARTBOT=1, and the old bot has been stopped, so start the new one.
+Filename: "{app}\jd-installer-bot.exe"; Flags: nowait runascurrentuser; Check: RestartBotRequested
 
 [UninstallRun]
 Filename: "schtasks.exe"; Parameters: "/Delete /TN ""JD Installer Bot"" /F"; Flags: runhidden; RunOnceId: "DeleteTask"
@@ -67,6 +69,11 @@ Filename: "taskkill.exe"; Parameters: "/F /IM jd-installer-bot.exe"; Flags: runh
 [Code]
 var
   CfgPage: TInputQueryWizardPage;
+
+function RestartBotRequested: Boolean;
+begin
+  Result := ExpandConstant('{param:RESTARTBOT|0}') = '1';
+end;
 
 function ConfigPath: String;
 begin

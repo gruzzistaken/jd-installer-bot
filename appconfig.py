@@ -67,6 +67,25 @@ def load_config():
     return cfg
 
 
+def data_dir():
+    return _data_dir()
+
+
+def get_setting(name, default=None):
+    """Read one setting fresh from config.json (so tray changes apply without a restart)."""
+    try:
+        return load_config().get(name, default)
+    except Exception:
+        return default
+
+
+def update_config(**changes):
+    """Change settings in config.json and save it (rewritten as tidy JSON). Raises if it can't be read/written."""
+    cfg = load_config()
+    cfg.update(changes)
+    find_config().write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+
+
 def fatal(message):
     """Log a startup problem and, in the packaged exe, show it in a box instead of a Python traceback."""
     print("FATAL:", message)

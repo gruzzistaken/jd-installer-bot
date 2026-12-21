@@ -27,6 +27,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
 
+      # The bot reads these to know which build it is, so it can check GitHub for something newer.
+      - name: Stamp the version into the build
+        shell: pwsh
+        run: |
+          $v = "dev"
+          if ("${{ github.ref }}".StartsWith("refs/tags/v")) { $v = "${{ github.ref_name }}".TrimStart("v") }
+          "VERSION = '$v'`nBUILD = '${{ github.sha }}'" | Set-Content -Path version.py -Encoding utf8NoBOM
+          Get-Content version.py
+
       - name: Bundle the bot (Python and all libraries included)
         run: >
           pyinstaller --noconfirm --onedir --noconsole --uac-admin
@@ -48,6 +57,17 @@ jobs:
           if ("${{ github.ref }}".StartsWith("refs/tags/v")) { $v = "${{ github.ref_name }}".TrimStart("v") }
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer\setup.iss
 
+      # build-info.json tells the bot's updater which build this is and the exe's SHA-256 (it checks the download).
+      - name: Write build info
+        shell: pwsh
+        run: |
+          $v = "dev"
+          if ("${{ github.ref }}".StartsWith("refs/tags/v")) { $v = "${{ github.ref_name }}".TrimStart("v") }
+          $exe = Get-ChildItem installer-out\*.exe | Select-Object -First 1
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          @{ version = $v; sha = "${{ github.sha }}"; exe = $exe.Name; sha256 = $hash } | ConvertTo-Json | Set-Content -Path installer-out\build-info.json -Encoding utf8NoBOM
+          Get-Content installer-out\build-info.json
+
       # Every push to main refreshes one rolling pre-release called "Latest build".
       # Release assets download as the plain .exe (Actions artifacts are always zipped by GitHub).
       - name: Publish rolling "Latest build" release
@@ -57,7 +77,9 @@ jobs:
           tag_name: latest-build
           name: Latest build (main)
           body: Automatic build of the newest commit on main. Download the .exe below. For a stable version use the numbered releases.
-          files: installer-out/*.exe
+          files: |
+            installer-out/*.exe
+            installer-out/build-info.json
           prerelease: true
           make_latest: false
 
@@ -65,6 +87,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: installer-out/*.exe
+          files: |
+            installer-out/*.exe
+            installer-out/build-info.json
           prerelease: true
           generate_release_notes: true

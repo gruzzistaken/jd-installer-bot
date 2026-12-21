@@ -17,6 +17,7 @@ fields. You click in Discord, the bot clicks in the installer, and the message u
 - **Cleans up.** The bot deletes its message 15 seconds after the installer finishes, is stopped or is skipped.
 - **Moves the download for you.** When the download is a folder, the prompt also has **📁 Move to C:\Games** and **✏️ Move to…**
   buttons. You can still run any exe in it, or move the folder first and then run the exes from its new location.
+- **Updates itself.** It checks GitHub for a newer release and installs it for you (stable releases by default, or experimental developer builds if you choose). See *Updates* below.
 - **Real Stop.** Installers usually grey out Cancel while installing, so the panel's **⏹ Stop** offers **Kill installer** (force-quits the installer and only the processes it started) or **Stop watching**.
 - **Tray icon.** Shows the connection status, with Edit settings, View log, Restart, Stop and Uninstall.
 - **One-file installer.** Python and every library are bundled, so there is nothing else to install.
@@ -54,6 +55,25 @@ The installer puts a file with the right paths in the Start menu: **JD Installer
 
 Using both entries is safe: a folder holding only archives has no exe yet, so the bot stays quiet until extraction finishes.
 The bot searches subfolders, but it won't find the exe if you extract to a folder outside the download folder.
+
+## Updates
+The installed bot checks GitHub shortly after it starts and then every 6 hours.
+- **Stable** (the default) follows the numbered releases (`v0.2.1`, ...).
+- **Developer builds (experimental)** follow the rolling **Latest build** release, which is rebuilt on every change to `main`.
+  They get fixes first but can break things. Switch with the tray icon > **Updates**, or set `"update_channel": "dev"`.
+  A developer build never "updates" itself down to a numbered release; install that one by hand to go back.
+
+When something newer is found, the bot posts "Updating to ..." in your channel, downloads the installer, checks it against the
+SHA-256 published with the release, runs it silently (your settings are kept) and starts the new version. It posts "Updated to ..."
+when it's back. Nothing is installed while an installer session or folder move is in progress; it waits and tries again.
+
+- **Turn off automatic installs:** tray icon > Updates > untick **Install updates automatically** (or `"auto_update": false`).
+  You'll then get an **Update now / Later** prompt instead. **Check for updates now** (tray) and `/update` (Discord) check on demand.
+- **If an update fails** the bot says so, keeps running the old version, and won't retry that version by itself. Details are in
+  `C:\ProgramData\JDInstallerBot\update-install.log`.
+- **What this trusts:** the update comes from this project's GitHub releases over HTTPS, and the checksum catches a damaged or swapped
+  download. It doesn't protect against the repository or its releases being compromised, so turn automatic installs off if that matters to you.
+- Copies run from source never update themselves. Versions before 0.2.x have no updater, so install the first one by hand.
 
 ## Moving a downloaded folder
 For a download that's a folder (not a lone `.exe`), the first prompt has these buttons next to **Run it** / **Pick exe to run** and **Skip**:
@@ -117,6 +137,9 @@ They live in `C:\ProgramData\JDInstallerBot\config.json` (tray icon > Edit setti
 | `delete_when_done` | Delete the bot's message after the installer finishes, is stopped or is skipped. | `true` |
 | `delete_delay_seconds` | How long to wait before deleting. | `15` |
 | `port` | Local port the notifier talks to. | `8765` |
+| `auto_update` | Download and install new versions by itself. `false` only posts an Update now / Later prompt. | `true` |
+| `update_channel` | `stable` = numbered releases. `dev` = experimental builds of the newest code from `main`. | `stable` |
+| `update_check_hours` | How often to check (at least 1). | `6` |
 | `jd_url` | Where JDownloader's Deprecated API listens (for `/downloads` and `/add`). | `http://127.0.0.1:3128` |
 
 In `config.json`, Windows paths need doubled backslashes (`"C:\\Games"`) or forward slashes (`"C:/Games"`).

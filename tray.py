@@ -1,13 +1,16 @@
 """System tray icon for the bot (Windows): quick Stop, Restart, settings, log and Uninstall."""
+import asyncio
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pystray
 from PIL import Image, ImageDraw
 
 import appconfig
+import updater
 
 
 def _icon_image():
@@ -79,6 +82,49 @@ def _uninstall(icon, item):
     os._exit(0)
 
 
+def _check_now(bot):
+    def run(icon, item):
+        def work():
+            try:
+                text = asyncio.run_coroutine_threadsafe(bot.updater.check_now(), bot.loop).result(timeout=300)
+            except Exception as e:
+                text = f"Couldn't check for updates: {e}"
+            try:
+                icon.notify(text, "JD Installer Bot")
+            except Exception:
+                _message(text, "JD Installer Bot", 0x40)
+
+        threading.Thread(target=work, daemon=True).start()   # a download can take a while; keep the menu responsive
+
+    return run
+
+
+def _toggle_auto(icon, item):
+    try:
+        appconfig.update_config(auto_update=not bool(appconfig.get_setting("auto_update", True)))
+    except Exception as e:
+        _message(f"Couldn't save the setting:\n{e}", "JD Installer Bot", 0x10)
+
+
+def _set_channel(bot, channel):
+    def run(icon, item):
+        if channel == "dev":
+            answer = _message(
+                "Developer builds are the newest code straight from the main branch. They're untested and can "
+                "break things, including the bot's ability to drive installers.\n\nSwitch to developer builds?",
+                "JD Installer Bot", 0x34)   # Yes/No + warning icon
+            if answer != 6:
+                return
+        try:
+            appconfig.update_config(update_channel=channel)
+        except Exception as e:
+            _message(f"Couldn't save the setting:\n{e}", "JD Installer Bot", 0x10)
+            return
+        _check_now(bot)(icon, item)
+
+    return run
+
+
 def start(bot):
     """Show the tray icon on its own thread; the bot keeps the main thread."""
 
@@ -88,11 +134,26 @@ def start(bot):
         except Exception:
             return "JD Installer Bot"
 
+    def channel_is(name):
+        return lambda item: str(appconfig.get_setting("update_channel", "stable")).lower() == name
+
+    updates = pystray.Menu(
+        pystray.MenuItem(f"You have {updater.current_label()}", lambda icon, item: None, enabled=False),
+        pystray.MenuItem("Check for updates now", _check_now(bot)),
+        pystray.MenuItem("Install updates automatically", _toggle_auto,
+                         checked=lambda item: bool(appconfig.get_setting("auto_update", True))),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Stable releases", _set_channel(bot, "stable"), checked=channel_is("stable"), radio=True),
+        pystray.MenuItem("Developer builds (experimental)", _set_channel(bot, "dev"),
+                         checked=channel_is("dev"), radio=True),
+    )
+
     menu = pystray.Menu(
         pystray.MenuItem(status, lambda icon, item: None, enabled=False),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Edit settings", _edit_settings),
         pystray.MenuItem("View log", _view_log),
+        pystray.MenuItem("Updates", updates),
         pystray.MenuItem("Restart bot", _restart),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Stop bot", _stop),

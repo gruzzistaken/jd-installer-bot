@@ -19,6 +19,7 @@ import downloads
 import jd as jdapi
 import installer_ui as ui
 import mover
+import updater
 
 appconfig.setup_logging()
 try:
@@ -175,14 +176,18 @@ class PickView(OwnerView):
             view=ConfirmMove(self, message, dest_root))
 
     async def do_move(self, message, dest_root):
+        global _moving
         loop = asyncio.get_running_loop()
         await message.edit(content=f"Moving `{self.source.name}` to `{dest_root}`…", view=None)
+        _moving += 1
         try:
             new_path = await loop.run_in_executor(None, mover.move, self.source, dest_root)
         except Exception as e:
             traceback.print_exc()
             await message.edit(content=f"{self.text}\n\n⚠️ Couldn't move it: {short(str(e), 300)}", view=self)
             return
+        finally:
+            _moving -= 1
         print(f"move: {self.source} -> {new_path}")
         mark_answered(self.key)
         exes = await loop.run_in_executor(None, find_exes, new_path)
@@ -437,9 +442,20 @@ class Panel(OwnerView):
             pass  # out of Discord component slots; drop the overflow
 
 
+_controllers = []     # installer sessions (a finished one has .done set)
+_moving = 0            # folder moves in progress
+
+
+def installer_busy():
+    """True while an installer is being driven or a folder is being moved: updates wait for that to finish."""
+    _controllers[:] = [c for c in _controllers if not c.done]
+    return bool(_controllers) or _moving > 0
+
+
 class Controller:
     def __init__(self, session, message, name):
         self.session, self.message, self.name = session, message, name
+        _controllers.append(self)
         self.view = None
         self.sig = None
         self.done = False
@@ -604,6 +620,36 @@ async def handle_new(request):
     return web.json_response({"ok": True})
 
 
+class UpdateOffer(OwnerView):
+    """'Update available' with Update now / Later (also used for the ephemeral reply to /update)."""
+
+    def __init__(self, manager, upd):
+        super().__init__(timeout=None)
+        self.manager, self.upd = manager, upd
+
+    @discord.ui.button(label="Update now", style=discord.ButtonStyle.success)
+    async def now(self, interaction, button):
+        await interaction.response.defer()
+        try:
+            await self.manager.apply(self.upd)
+        except updater.UpdateError as e:
+            await interaction.followup.send(str(e), ephemeral=True)
+            return
+        for action in (interaction.message.delete(), interaction.edit_original_response(content="Updating…", view=None)):
+            try:
+                await action
+            except Exception:
+                pass
+
+    @discord.ui.button(label="Later", style=discord.ButtonStyle.secondary)
+    async def later(self, interaction, button):
+        await interaction.response.defer()
+        try:
+            await interaction.message.delete()
+        except Exception:
+            await interaction.edit_original_response(content="OK.", view=None)
+
+
 class OwnerTree(app_commands.CommandTree):
     """Slash commands are owner-only too."""
 
@@ -632,6 +678,15 @@ class InstallerBot(discord.Client):
         self.jd = jdapi.JD(JD_URL)
         downloads.register(self.tree, self.jd, USER_IDS)
         self._synced = False
+        self._started = False
+        self.updater = updater.UpdateManager(self._say, self._offer_update, installer_busy)
+
+        @self.tree.command(name="update", description="Check for a new version of the bot")
+        async def update_cmd(interaction: discord.Interaction):
+            await interaction.response.defer(ephemeral=True)
+            text, upd = await self.updater.check()
+            kwargs = {"view": UpdateOffer(self.updater, upd)} if upd else {}
+            await interaction.followup.send(text, ephemeral=True, **kwargs)
 
         @self.tree.command(name="install", description="Run an installer that's already on this PC")
         @app_commands.describe(path="Path to an installer .exe, or a folder that contains one")
@@ -647,21 +702,36 @@ class InstallerBot(discord.Client):
                    "repeat": "I'm already asking about that one, scroll up to the existing prompt."}[result]
             await interaction.response.send_message(msg, ephemeral=True)
 
+    async def _channel(self):
+        return self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
+
+    async def _say(self, text):
+        return await (await self._channel()).send(text)
+
+    async def _offer_update(self, upd):
+        await (await self._channel()).send(
+            f"<@{USER_ID}> Update available: **{upd.label}** (you have {updater.current_label()}).",
+            view=UpdateOffer(self.updater, upd))
+
     async def on_ready(self):
         # Register the slash commands in the server that holds the channel (instant, unlike global commands).
-        if self._synced:
-            return
-        try:
-            channel = self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
-            self.tree.copy_global_to(guild=channel.guild)
-            await self.tree.sync(guild=channel.guild)
-            self._synced = True
-            print("Slash commands ready: /downloads, /add")
-        except discord.Forbidden:
-            print("Couldn't register slash commands: the bot needs the 'applications.commands' scope. "
-                  "Re-invite it with that scope ticked (README, step 2).")
-        except Exception as e:
-            print(f"Couldn't register slash commands: {type(e).__name__}: {e}")
+        if not self._synced:
+            try:
+                channel = await self._channel()
+                self.tree.copy_global_to(guild=channel.guild)
+                await self.tree.sync(guild=channel.guild)
+                self._synced = True
+                print("Slash commands ready: /downloads, /add, /install, /update")
+            except discord.Forbidden:
+                print("Couldn't register slash commands: the bot needs the 'applications.commands' scope. "
+                      "Re-invite it with that scope ticked (README, step 2).")
+            except Exception as e:
+                print(f"Couldn't register slash commands: {type(e).__name__}: {e}")
+        if not self._started:        # on_ready also fires after every reconnect; start the updater once
+            self._started = True
+            print(f"JD Installer Bot {updater.current_label()}")
+            await self.updater.announce_result()
+            asyncio.create_task(self.updater.run_loop())
 
     async def setup_hook(self):
         app = web.Application()

@@ -5,5 +5,8 @@
   "port": 8765,
   "default_install_root": "C:\\Games",
   "delete_when_done": true,
-  "delete_delay_seconds": 15
+  "delete_delay_seconds": 15,
+  "auto_update": true,
+  "update_channel": "stable",
+  "update_check_hours": 6
 }
