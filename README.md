@@ -9,7 +9,7 @@ fields. You click in Discord, the bot clicks in the installer, and the message u
 - **Asks first.** Nothing runs until you press the button. Only the Discord users you list can click anything.
 - **Works with archives.** It triggers after JDownloader *extracts* a download, so installers inside rar/zip/7z files are found.
 - **Mirrors the installer.** Buttons (Next, Install, ...), checkboxes, radio buttons, component trees and text fields.
-  A **Screenshot** button covers pages that can't be read.
+  A **Screenshot** button covers pages that can't be read. It shows only the installer, even when other windows cover it.
 - **Picks the install folder.** Type any path (✏️), or press the green **Install to C:\Games\<default folder name>** button.
 - **Tracks and controls JDownloader.** `/downloads` opens a live panel with every package's progress, speed and ETA,
   Start / Pause / Stop buttons, per-package Pause, Force start and Remove, and a file list. `/add` (or the panel's
@@ -26,7 +26,7 @@ fields. You click in Discord, the bot clicks in the installer, and the message u
 1. **Create the bot.** Go to <https://discord.com/developers/applications> and choose New Application > Bot.
    Copy the **token**. No privileged intents are needed.
 2. **Add it to your server.** In the same page go to OAuth2 > URL Generator, tick the scopes `bot` **and `applications.commands`** (needed for the slash commands), and tick the permissions
-   View Channels, Send Messages, Embed Links and Attach Files. Open the generated URL and add the bot to your private server.
+   View Channels, Send Messages, Embed Links, Attach Files and Read Message History. Open the generated URL and add the bot to your private server.
 3. **Copy two IDs.** In Discord turn on Settings > Advanced > Developer Mode. Right-click the channel you want the bot to use and
    choose Copy ID. Then right-click your own name and choose Copy ID.
 4. **Run the installer.** Download `JDInstallerBot-Setup-<version>.exe` from the [Releases](../../releases) page
@@ -117,6 +117,11 @@ One-time setup in JDownloader: Settings > Advanced Settings > search `RemoteAPI`
 
 If you added the bot to your server before this feature existed, re-invite it with the `applications.commands`
 scope ticked (step 2 above), or the slash commands won't appear. Restart the bot afterwards.
+
+## Clear the bot's messages
+**`/clear`** deletes every message the bot has posted in the channel you use it in, including old prompts and screenshots. Messages from
+people are never touched. If an installer is open or a folder is being moved, that message stays so you can still control it.
+Messages are deleted one at a time, so a long history takes a while. The bot needs the **Read Message History** permission.
 
 ## Test it
 With the bot running, run this in PowerShell (use a folder that contains an exe):

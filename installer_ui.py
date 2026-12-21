@@ -8,7 +8,9 @@ import io
 import os
 import subprocess
 import time
+from ctypes import wintypes
 
+from PIL import Image
 from pywinauto import Desktop, keyboard
 
 BACKEND = "uia"
@@ -144,6 +146,130 @@ def is_checked(c):
         pass
     legacy = _legacy(c)
     return None if legacy is None else bool(legacy[1] & STATE_CHECKED)
+
+
+# ---- screenshots ---------------------------------------------------------------------
+
+SW_SHOWNOACTIVATE = 4
+GWL_EXSTYLE = -20
+WS_EX_TOPMOST = 0x8
+HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
+SWP_NOSIZE_NOMOVE_NOACTIVATE = 0x1 | 0x2 | 0x10
+PW_RENDERFULLCONTENT = 2
+DWMWA_EXTENDED_FRAME_BOUNDS = 9
+DPI_PER_MONITOR_AWARE_V2 = -4
+
+
+class _BitmapInfoHeader(ctypes.Structure):
+    _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
+                ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+                ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG),
+                ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD),
+                ("biClrImportant", wintypes.DWORD)]
+
+
+def _win_api():
+    """user32, gdi32 and dwmapi with pointer-sized handles. Own instances, so pywinauto's aren't changed."""
+    u, g, d = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32"), ctypes.WinDLL("dwmapi")
+    P, I, B = ctypes.c_void_p, ctypes.c_int, wintypes.BOOL
+    for fn, res, args in (
+        (u.GetWindowRect, B, [P, P]), (u.GetDC, P, [P]), (u.ReleaseDC, I, [P, P]),
+        (u.PrintWindow, B, [P, P, wintypes.UINT]), (u.IsIconic, B, [P]), (u.IsHungAppWindow, B, [P]),
+        (u.ShowWindow, B, [P, I]), (u.GetWindowLongW, wintypes.LONG, [P, I]),
+        (u.SetWindowPos, B, [P, P, I, I, I, I, wintypes.UINT]),
+        (u.GetWindowDpiAwarenessContext, P, [P]), (u.SetThreadDpiAwarenessContext, P, [P]),
+        (g.CreateCompatibleDC, P, [P]), (g.CreateCompatibleBitmap, P, [P, I, I]), (g.SelectObject, P, [P, P]),
+        (g.DeleteObject, B, [P]), (g.DeleteDC, B, [P]),
+        (g.GetDIBits, I, [P, P, wintypes.UINT, wintypes.UINT, P, P, wintypes.UINT]),
+        (d.DwmGetWindowAttribute, ctypes.c_long, [P, wintypes.DWORD, P, wintypes.DWORD]),
+    ):
+        fn.restype, fn.argtypes = res, args
+    return u, g, d
+
+
+def _frame_margins(u, d, hwnd):
+    """The invisible resize border around a window, as fractions of its size: (left, top, right, bottom)."""
+    old = u.SetThreadDpiAwarenessContext(DPI_PER_MONITOR_AWARE_V2)
+    try:
+        r, f = wintypes.RECT(), wintypes.RECT()
+        if not u.GetWindowRect(hwnd, ctypes.byref(r)):
+            return 0, 0, 0, 0
+        if d.DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(f), ctypes.sizeof(f)) != 0:
+            return 0, 0, 0, 0
+        w, h = max(1, r.right - r.left), max(1, r.bottom - r.top)
+        m = ((f.left - r.left) / w, (f.top - r.top) / h, (r.right - f.right) / w, (r.bottom - f.bottom) / h)
+        return m if all(0 <= x < 0.2 for x in m) else (0, 0, 0, 0)
+    finally:
+        if old:
+            u.SetThreadDpiAwarenessContext(old)
+
+
+def _crop(img, margins):
+    w, h = img.size
+    left, top, right, bottom = margins
+    return img.crop((round(left * w), round(top * h), w - round(right * w), h - round(bottom * h)))
+
+
+def capture_window(hwnd):
+    """A picture of one window, drawn by the window itself, so windows covering it can't show up in it.
+    None if the window can't be captured this way."""
+    u, g, d = _win_api()
+    if u.IsHungAppWindow(hwnd):
+        return None     # PrintWindow would wait for it
+    margins = _frame_margins(u, d, hwnd)
+    # Measure in the window's own DPI mode; otherwise a scaled (DPI-unaware) installer is cut off or padded.
+    old = u.SetThreadDpiAwarenessContext(u.GetWindowDpiAwarenessContext(hwnd))
+    screen = mem = bmp = prev = None
+    try:
+        r = wintypes.RECT()
+        if not u.GetWindowRect(hwnd, ctypes.byref(r)):
+            return None
+        w, h = r.right - r.left, r.bottom - r.top
+        if w <= 0 or h <= 0:
+            return None
+        screen = u.GetDC(None)
+        mem = g.CreateCompatibleDC(screen)
+        bmp = g.CreateCompatibleBitmap(screen, w, h)
+        if not (mem and bmp):
+            return None
+        prev = g.SelectObject(mem, bmp)
+        if not u.PrintWindow(hwnd, mem, PW_RENDERFULLCONTENT):
+            return None
+        g.SelectObject(mem, prev)       # GetDIBits needs the bitmap deselected
+        prev = None
+        head = _BitmapInfoHeader(biSize=ctypes.sizeof(_BitmapInfoHeader), biWidth=w, biHeight=-h,
+                                 biPlanes=1, biBitCount=32)
+        buf = ctypes.create_string_buffer(w * h * 4)
+        if g.GetDIBits(mem, bmp, 0, h, buf, ctypes.byref(head), 0) != h:
+            return None
+    finally:
+        if prev:
+            g.SelectObject(mem, prev)
+        if bmp:
+            g.DeleteObject(bmp)
+        if mem:
+            g.DeleteDC(mem)
+        if screen:
+            u.ReleaseDC(None, screen)
+        if old:
+            u.SetThreadDpiAwarenessContext(old)
+    img = _crop(Image.frombytes("RGB", (w, h), buf.raw, "raw", "BGRX"), margins)
+    if all(lo == hi for lo, hi in img.getextrema()):
+        return None     # one flat colour: the window didn't draw itself
+    return img
+
+
+def grab_on_top(win):
+    """Fallback: copy the window's area of the screen, with the window held above the others meanwhile."""
+    u, _, d = _win_api()
+    was_topmost = u.GetWindowLongW(win.handle, GWL_EXSTYLE) & WS_EX_TOPMOST
+    u.SetWindowPos(win.handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE_NOMOVE_NOACTIVATE)
+    try:
+        time.sleep(0.4)     # let it repaint
+        return _crop(win.capture_as_image(), _frame_margins(u, d, win.handle))
+    finally:
+        if not was_topmost:
+            u.SetWindowPos(win.handle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOSIZE_NOMOVE_NOACTIVATE)
 
 
 class Item:
@@ -468,13 +594,17 @@ class InstallerSession:
             w.set_edit_text(text)
 
     def screenshot(self):
-        if self.current is None:
+        win = self._pick()
+        if win is None:
             raise RuntimeError("No installer window to capture.")
-        try:
-            self.current.set_focus()
-        except Exception:
-            pass
-        img = self.current.capture_as_image()
+        u, _, _ = _win_api()
+        if u.IsIconic(win.handle):
+            u.ShowWindow(win.handle, SW_SHOWNOACTIVATE)
+            time.sleep(0.4)
+        img = capture_window(win.handle)
+        if img is None:
+            print("screenshot: the window couldn't draw itself; copying it from the screen instead")
+            img = grab_on_top(win)
         buf = io.BytesIO()
         img.save(buf, "PNG")
         return buf.getvalue()

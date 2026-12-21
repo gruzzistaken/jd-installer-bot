@@ -180,6 +180,7 @@ class PickView(OwnerView):
         loop = asyncio.get_running_loop()
         await message.edit(content=f"Moving `{self.source.name}` to `{dest_root}`…", view=None)
         _moving += 1
+        _working.add(message.id)
         try:
             new_path = await loop.run_in_executor(None, mover.move, self.source, dest_root)
         except Exception as e:
@@ -188,6 +189,7 @@ class PickView(OwnerView):
             return
         finally:
             _moving -= 1
+            _working.discard(message.id)
         print(f"move: {self.source} -> {new_path}")
         mark_answered(self.key)
         exes = await loop.run_in_executor(None, find_exes, new_path)
@@ -454,12 +456,18 @@ class Panel(OwnerView):
 
 _controllers = []     # installer sessions (a finished one has .done set)
 _moving = 0            # folder moves in progress
+_working = set()        # ids of messages showing a launch or a move in progress: /clear leaves them alone
 
 
 def installer_busy():
     """True while an installer is being driven or a folder is being moved: updates wait for that to finish."""
     _controllers[:] = [c for c in _controllers if not c.done]
     return bool(_controllers) or _moving > 0
+
+
+def messages_in_use():
+    """Ids of messages /clear must keep: deleting an open installer's panel would leave no way to control it."""
+    return _working | {c.message.id for c in _controllers if not c.done}
 
 
 class Controller:
@@ -598,6 +606,14 @@ class StopChoice(OwnerView):
 
 
 async def start_installer(message, exe: Path):
+    _working.add(message.id)
+    try:
+        await _start_installer(message, exe)
+    finally:
+        _working.discard(message.id)     # from here on its Controller, if any, protects it
+
+
+async def _start_installer(message, exe: Path):
     session = ui.InstallerSession(str(exe))
     await message.edit(content=f"Launching `{exe.name}`…", embed=None, view=None)
     try:
@@ -689,6 +705,7 @@ class InstallerBot(discord.Client):
         downloads.register(self.tree, self.jd, USER_IDS)
         self._synced = False
         self._started = False
+        self._clearing = False
         self.updater = updater.UpdateManager(self._say, self._unsay, self._offer_update, installer_busy)
 
         @self.tree.command(name="update", description="Check for a new version of the bot")
@@ -712,6 +729,11 @@ class InstallerBot(discord.Client):
                    "repeat": "I'm already asking about that one, scroll up to the existing prompt."}[result]
             await interaction.response.send_message(msg, ephemeral=True)
 
+        @self.tree.command(name="clear", description="Delete all of the bot's messages in this channel")
+        async def clear(interaction: discord.Interaction):
+            await interaction.response.defer(ephemeral=True)
+            await interaction.followup.send(await self._clear(interaction), ephemeral=True)
+
     async def _channel(self):
         return self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
 
@@ -720,6 +742,48 @@ class InstallerBot(discord.Client):
 
     async def _unsay(self, message_id):
         await (await self._channel()).get_partial_message(message_id).delete()
+
+    async def _clear(self, interaction):
+        """Delete this bot's messages that were in the channel when /clear was used. Returns what to tell the user."""
+        # Without this permission Discord returns an empty history instead of an error.
+        if not interaction.app_permissions.read_message_history:
+            return "I need the **Read Message History** permission in this channel to find my messages."
+        if self._clearing:
+            return "I'm already clearing messages."
+        self._clearing = True
+        deleted = kept = failed = 0
+        started = time.time()
+        try:
+            async for m in interaction.channel.history(limit=None, before=interaction.created_at):
+                if m.author.id != self.user.id:
+                    continue
+                if m.id in messages_in_use():
+                    kept += 1
+                    continue
+                try:
+                    await m.delete()
+                    deleted += 1
+                except discord.NotFound:
+                    pass        # something else removed it first
+                except discord.HTTPException as e:
+                    failed += 1
+                    print(f"clear: couldn't delete a message: {type(e).__name__}: {e}")
+        except discord.Forbidden:
+            return "Discord doesn't let me read this channel."
+        finally:
+            self._clearing = False
+        if interaction.channel_id == CHANNEL_ID:
+            # Those prompts are gone, so the same download may be announced again.
+            for entry in _announced.values():
+                if entry[0] < started:
+                    entry[1] = True
+        print(f"clear: deleted {deleted}, kept {kept}, failed {failed}")
+        text = f"Deleted {deleted} message{'' if deleted == 1 else 's'}." if deleted else "There was nothing to delete."
+        if kept:
+            text += " I kept what belongs to an installer or move that's still running."
+        if failed:
+            text += f" I couldn't delete {failed}; details are in the log."
+        return text
 
     async def _offer_update(self, upd):
         await (await self._channel()).send(
@@ -734,7 +798,7 @@ class InstallerBot(discord.Client):
                 self.tree.copy_global_to(guild=channel.guild)
                 await self.tree.sync(guild=channel.guild)
                 self._synced = True
-                print("Slash commands ready: /downloads, /add, /install, /update")
+                print("Slash commands ready: /downloads, /add, /install, /update, /clear")
             except discord.Forbidden:
                 print("Couldn't register slash commands: the bot needs the 'applications.commands' scope. "
                       "Re-invite it with that scope ticked (README, step 2).")
