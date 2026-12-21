@@ -20,6 +20,8 @@ fields. You click in Discord, the bot clicks in the installer, and the message u
   buttons. You can still run any exe in it, or move the folder first and then run the exes from its new location.
 - **Updates itself.** It checks GitHub for a newer release and installs it for you (stable releases by default, or experimental developer builds if you choose). See *Updates* below.
 - **Real Stop.** Installers usually grey out Cancel while installing, so the panel's **⏹ Stop** offers **Kill installer** (force-quits the installer and only the processes it started) or **Stop watching**.
+- **Close one window.** Some installers open other programs one after another (runtimes, a console window). When one of those stays open until you close it,
+  **✖ Close this window** closes just that one, and the installer carries on. It asks first if that could stop something that is still running.
 - **Tray icon.** Shows the connection status, with Edit settings, View log, Restart, Stop and Uninstall.
 - **One-file installer.** Python and every library are bundled, so there is nothing else to install.
 

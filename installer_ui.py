@@ -150,6 +150,7 @@ def is_checked(c):
 
 # ---- screenshots ---------------------------------------------------------------------
 
+WM_CLOSE = 0x10
 SW_SHOWNOACTIVATE = 4
 GWL_EXSTYLE = -20
 WS_EX_TOPMOST = 0x8
@@ -290,6 +291,7 @@ class InstallerSession:
         self.baseline = set()     # window handles that existed before launch
         self.root_pid = None      # the process we launched
         self.main_pid = None      # the process whose window we're currently showing
+        self.wizard_pid = None    # the process of the first window: the setup itself, which starts the others
         self.current = None       # window we're currently showing (main or a dialog on top of it)
         self.items = []
 
@@ -389,7 +391,79 @@ class InstallerSession:
             if mine:
                 return mine[0]
         self.main_pid = wins[0].element_info.process_id
+        if self.wizard_pid is None:
+            self.wizard_pid = self.main_pid
         return wins[0]
+
+    # ---- closing one extra window ------------------------------------------------------
+
+    def extra_window(self):
+        """(handle, pid) of the window being shown if the setup started it as a separate program (a runtime's own
+        installer, a console window...), else None. The setup's own window doesn't count: closing it cancels everything."""
+        try:
+            hwnd, shown_pid = self.current.handle, self.current.element_info.process_id
+            # A console window is drawn by conhost.exe; Windows names the program running in it as the owner.
+            owner = wintypes.DWORD()
+            u = ctypes.WinDLL("user32")
+            u.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+            u.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            pid = owner.value or shown_pid
+            if {pid, shown_pid} & {self.root_pid, self.wizard_pid}:
+                return None
+            import psutil
+
+            if self.wizard_pid and psutil.pid_exists(self.wizard_pid) and \
+                    pid in [p.pid for p in psutil.Process(self.wizard_pid).parents()]:
+                return None
+            return hwnd, pid
+        except Exception:
+            return None
+
+    def running_under(self, pid):
+        """Names of the programs that process is still running."""
+        import psutil
+
+        try:
+            return [p.name() for p in psutil.Process(pid).children(recursive=True) if p.name().lower() != "conhost.exe"]
+        except psutil.Error:
+            return []
+
+    def setup_running(self):
+        """Is the setup itself still there, so that more windows may follow?"""
+        import psutil
+
+        return any(p and psutil.pid_exists(p) for p in (self.wizard_pid, self.root_pid))
+
+    def close_window(self, target, force=False):
+        """Close one extra window and leave the setup running. `target` comes from extra_window() at the time the button
+        was made. Returns "closed", "open" (it ignored the request) or "gone" (another window is showing by now)."""
+        u = ctypes.WinDLL("user32")
+        u.IsWindow.argtypes = u.IsWindowVisible.argtypes = [ctypes.c_void_p]
+        u.PostMessageW.argtypes = [ctypes.c_void_p, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
+        hwnd, pid = target
+        self.refresh()
+        if self.extra_window() != tuple(target):
+            return "gone"
+        if force:
+            import psutil
+
+            try:
+                procs = psutil.Process(pid).children(recursive=True) + [psutil.Process(pid)]
+            except psutil.Error:
+                procs = []
+            for p in procs:
+                try:
+                    p.kill()
+                except psutil.Error:
+                    pass
+            psutil.wait_procs(procs, timeout=3)
+        else:
+            u.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+        for _ in range(14):     # a console gets 5 seconds from Windows to shut down
+            if not u.IsWindow(hwnd) or not u.IsWindowVisible(hwnd):
+                return "closed"
+            time.sleep(0.5)
+        return "open"
 
     # ---- reading the UI --------------------------------------------------------------
 

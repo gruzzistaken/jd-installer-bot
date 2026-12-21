@@ -464,11 +464,15 @@ class Panel(OwnerView):
             self._add(b)
 
         # Fixed control row
-        for label, handler in (
-            ("🔄", ctl.on_refresh),
-            ("📸 Screenshot", ctl.on_screenshot),
-            ("⏹ Stop", ctl.on_stop),
-        ):
+        controls = [("🔄", ctl.on_refresh), ("📸 Screenshot", ctl.on_screenshot)]
+        extra = s.extra_window()
+        if extra:
+            async def on_close_window(interaction):
+                await ctl.on_close_window(interaction, extra)
+
+            controls.append(("✖ Close this window", on_close_window))
+        controls.append(("⏹ Stop", ctl.on_stop))
+        for label, handler in controls:
             b = discord.ui.Button(label=label, style=discord.ButtonStyle.secondary, row=4)
             b.callback = handler
             self._add(b)
@@ -503,6 +507,7 @@ class Controller:
         self.view = None
         self.sig = None
         self.done = False
+        self.more_until = 0         # after closing one window: wait this long for the setup to show the next
         self.lock = asyncio.Lock()
 
     async def show(self, snap):
@@ -528,6 +533,49 @@ class Controller:
         if first:
             schedule_cleanup(self.message)
 
+    async def no_window(self):
+        """The installer has no window right now: the end, unless one was just closed and the setup is still running."""
+        if time.time() < self.more_until and await run(self.session.setup_running):
+            snap = {"title": self.name, "texts": ["That window is closed. Waiting for the installer's next one…"], "progress": None}
+            if signature(snap, self.session.items) != self.sig:
+                await self.show(snap)
+        else:
+            await self.finish("Installer window closed — probably finished ✅")
+
+    async def on_close_window(self, interaction, target):
+        """Close only the extra window on screen. Asks first when that could stop more than the window."""
+        await interaction.response.defer()
+        busy = await run(self.session.running_under, target[1])
+        why = None
+        if busy:
+            why = f"It's still running **{short(', '.join(sorted(set(busy))), 200)}**, which would stop too."
+        elif self.session.items:
+            why = "It has buttons of its own, so it may not be finished."
+        if why:
+            await interaction.followup.send(f"Close this window? {why}", view=CloseChoice(self, target), ephemeral=True)
+        else:
+            await self.close_window(interaction, target)
+
+    async def close_window(self, interaction, target, force=False):
+        result = await run(self.session.close_window, target, force)
+        print(f"close window: {result} (force={force})")
+        if result == "gone":
+            await interaction.followup.send("The installer already moved on from that window.", ephemeral=True)
+        elif result == "open":
+            if force:
+                await interaction.followup.send("I couldn't close that window.", ephemeral=True)
+            else:
+                await interaction.followup.send(
+                    "That window didn't close when asked. **Force it** ends that one program, and anything it started. "
+                    "The installer itself keeps running.", view=CloseChoice(self, target, force=True), ephemeral=True)
+        else:
+            self.more_until = time.time() + 120
+        snap = await run(self.session.settle)
+        if snap is None:
+            await self.no_window()
+        else:
+            await self.show(snap)
+
     async def act(self, interaction, fn, *args):
         await interaction.response.defer()
         try:
@@ -544,7 +592,7 @@ class Controller:
                 f"Action failed: {type(e).__name__}: {short(str(e), 300)}", ephemeral=True)
         snap = await run(self.session.settle)
         if snap is None:
-            await self.finish("Installer window closed — probably finished ✅")
+            await self.no_window()
         else:
             await self.show(snap)
 
@@ -552,7 +600,7 @@ class Controller:
         await interaction.response.defer()
         snap = await run(self.session.refresh)
         if snap is None:
-            await self.finish("Installer window closed — probably finished ✅")
+            await self.no_window()
         else:
             await self.show(snap)
 
@@ -598,8 +646,11 @@ class Controller:
             if snap is None:
                 misses += 1
                 if misses >= 3:
-                    await self.finish("Installer window closed — probably finished ✅")
-                    return
+                    try:
+                        await self.no_window()      # ends the loop unless it's still waiting for the next window
+                    except Exception:
+                        print("autorefresh: couldn't update the Discord panel")
+                        traceback.print_exc()
                 continue
             misses = 0
             if signature(snap, self.session.items) != self.sig:
@@ -608,6 +659,25 @@ class Controller:
                 except Exception:
                     print("autorefresh: couldn't update the Discord panel")
                     traceback.print_exc()
+
+
+class CloseChoice(OwnerView):
+    """Confirms closing one window, or offers to force it."""
+
+    def __init__(self, ctl, target, force=False):
+        super().__init__(timeout=120)
+        self.ctl, self.target, self.force = ctl, target, force
+        self.go.label = "Force it" if force else "Close it"
+
+    @discord.ui.button(label="Close it", style=discord.ButtonStyle.danger)
+    async def go(self, interaction, button):
+        await interaction.response.edit_message(content="Closing that window…", view=None)
+        await self.ctl.close_window(interaction, self.target, self.force)
+        await interaction.edit_original_response(content="Done.")
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction, button):
+        await interaction.response.edit_message(content="OK, nothing changed.", view=None)
 
 
 class StopChoice(OwnerView):
