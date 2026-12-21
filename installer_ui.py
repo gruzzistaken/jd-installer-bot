@@ -221,6 +221,30 @@ class InstallerSession:
             pass
         return pids
 
+    def kill(self):
+        """Force-quit the launched installer and everything it started. Returns how many processes were
+        found. Only the launched process tree is touched, never anything else on the PC."""
+        import psutil
+
+        procs = []
+        for pid in self._pid_tree():
+            try:
+                procs.append(psutil.Process(pid))
+            except psutil.Error:
+                pass
+        for p in procs:
+            try:
+                p.terminate()
+            except psutil.Error:
+                pass
+        _, alive = psutil.wait_procs(procs, timeout=3)
+        for p in alive:
+            try:
+                p.kill()
+            except psutil.Error:
+                pass
+        return len(procs)
+
     def _pick(self):
         """Returns the window to show: the topmost window of the installer's main process (so a
         'Cancel setup?' dialog on top of the wizard is picked up), or None if it has none."""

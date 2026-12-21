@@ -402,7 +402,18 @@ class Controller:
             await interaction.followup.send(f"Screenshot failed: {short(str(e), 300)}", ephemeral=True)
 
     async def on_stop(self, interaction):
-        await interaction.response.defer()
+        # Installers usually grey out Cancel while installing, so offer a real kill as well.
+        await interaction.response.send_message(
+            "Stop what?\n**Kill installer** force-quits it right now (a half-finished install may be left behind).\n"
+            "**Stop watching** leaves it running and just closes this panel.",
+            view=StopChoice(self), ephemeral=True)
+
+    async def kill_installer(self):
+        n = await run(self.session.kill)
+        print(f"kill: terminated {n} process(es)")
+        await self.finish("Installer killed ⛔")
+
+    async def stop_watching(self):
         await self.finish("Session ended (the installer was left running).")
 
     async def autorefresh(self):
@@ -434,6 +445,27 @@ class Controller:
                 except Exception:
                     print("autorefresh: couldn't update the Discord panel")
                     traceback.print_exc()
+
+
+class StopChoice(OwnerView):
+    def __init__(self, ctl):
+        super().__init__(timeout=120)
+        self.ctl = ctl
+
+    @discord.ui.button(label="Kill installer", style=discord.ButtonStyle.danger)
+    async def kill(self, interaction, button):
+        await interaction.response.edit_message(content="Killing the installer…", view=None)
+        await self.ctl.kill_installer()
+        await interaction.edit_original_response(content="Installer killed.")
+
+    @discord.ui.button(label="Stop watching", style=discord.ButtonStyle.secondary)
+    async def watch(self, interaction, button):
+        await interaction.response.edit_message(content="Stopped watching.", view=None)
+        await self.ctl.stop_watching()
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction, button):
+        await interaction.response.edit_message(content="OK, nothing changed.", view=None)
 
 
 async def start_installer(message, exe: Path):

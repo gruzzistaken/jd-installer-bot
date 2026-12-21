@@ -15,6 +15,7 @@ fields. You click in Discord, the bot clicks in the installer, and the message u
   Start / Pause / Stop buttons, per-package Pause, Force start and Remove, and a file list. `/add` (or the panel's
   **Add links** button) adds links. See *Control JDownloader from Discord* below.
 - **Cleans up.** The bot deletes its message 15 seconds after the installer finishes, is stopped or is skipped.
+- **Real Stop.** Installers usually grey out Cancel while installing, so the panel's **⏹ Stop** offers **Kill installer** (force-quits the installer and only the processes it started) or **Stop watching**.
 - **Tray icon.** Shows the connection status, with Edit settings, View log, Restart, Stop and Uninstall.
 - **One-file installer.** Python and every library are bundled, so there is nothing else to install.
 
