@@ -216,6 +216,19 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
       </div>
     </section>
 
+    <section id="next">
+      <div class="cols">
+        <h2>Coming in the next release</h2>
+        <div>
+        <dl>
+          <dt>Install to Program Files</dt>
+          <dd>The install folder page gets a second quick pick, <code>Install to C:\Program Files\&lt;name&gt;</code>, next to the games folder one. A folder the installer is already set to isn't offered.</dd>
+        </dl>
+        <p class="fine" style="margin-top:20px">This is in the <a href="https://github.com/gruzzistaken/jd-installer-bot/releases/tag/latest-build">developer build</a> now.</p>
+        </div>
+      </div>
+    </section>
+
     <section id="how">
       <div class="cols">
         <h2>How it works</h2>
@@ -232,9 +245,9 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
         <h2>What you can do</h2>
         <dl>
           <dt>Fill in every page</dt>
-          <dd>Buttons, checkboxes, radio options, component lists and text fields show up as Discord controls. A Screenshot button covers pages the bot can't read. <span class="soon">Next release</span> Screenshots show only the installer, even when other windows cover it or it's minimized.</dd>
+          <dd>Buttons, checkboxes, radio options, component lists and text fields show up as Discord controls. A Screenshot button covers pages the bot can't read. Screenshots show only the installer, even when other windows cover it or it's minimized.</dd>
           <dt>Choose where it installs</dt>
-          <dd>Type any path, or press <code>Install to C:\Games\Dummy Game</code>, which keeps the installer's own default folder name under your games folder.</dd>
+          <dd>Type any path, or press <code>Install to C:\Games\Dummy Game</code>, which keeps the installer's own default folder name under your games folder. <span class="soon">Next release</span> There's also an <code>Install to C:\Program Files\Dummy Game</code> button.</dd>
           <dt>Move the download first</dt>
           <dd>For a downloaded folder, move the whole thing to <code>C:\Games</code> or any other folder, with a confirmation. You can still run its installers afterwards.</dd>
           <dt>Watch and control JDownloader</dt>
@@ -263,7 +276,7 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
           <dd>Run an installer that's already on the PC, from a folder or an <code>.exe</code> path.</dd>
           <dt><code>/update</code></dt>
           <dd>Check for a new version now, on the update channel you chose.</dd>
-          <dt><code>/clear</code> <span class="soon">Next release</span></dt>
+          <dt><code>/clear</code></dt>
           <dd>Delete every message the bot posted in the channel. Your own messages are never touched, and an open installer or folder move keeps its message.</dd>
         </dl>
       </div>
@@ -315,7 +328,7 @@ if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd
   var timer = null;
   var S = {};
 
-  function reset() { S = { page: "prompt", exe: 0, accept: false, always: true, lang: true, tex: false, shortcut: true, start: true, usage: false, path: "C:\\Games\\Dummy Game", pct: 0 }; if (timer) { clearInterval(timer); timer = null; } replayBtn.hidden = true; }
+  function reset() { S = { page: "prompt", exe: 0, accept: false, always: true, lang: true, tex: false, shortcut: true, start: true, usage: false, path: "C:\\Program Files (x86)\\Dummy Game", pct: 0 }; if (timer) { clearInterval(timer); timer = null; } replayBtn.hidden = true; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function btn(label, cls, act, dis) { return '<button type="button" class="dbtn ' + (cls || "") + '" data-act="' + act + '"' + (dis ? " disabled" : "") + ">" + label + "</button>"; }
   function chk(label, key, locked) { return '<button type="button" class="chk' + (S[key] ? " on" : "") + '" data-act="toggle:' + key + '"' + (locked ? " disabled" : "") + ' role="checkbox" aria-checked="' + !!S[key] + '"><span class="box">' + (S[key] ? "&#10003;" : "") + "</span>" + label + "</button>"; }
@@ -324,6 +337,7 @@ if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd
     return '<div class="embed"><h3>' + title + "</h3>" + (body ? "<p>" + body + "</p>" : "") + (extra || "") + (items ? '<div class="items">' + items + "</div>" : "") + "</div>" + '<div class="row">' + buttons + "</div>";
   }
 
+  function pick(p, cls) { return S.path === p ? "" : btn("📁 Install to " + esc(p), cls, "path:" + p); }
   function exes() {
     return '<div class="items" role="radiogroup" aria-label="Pick exe to run" style="margin:0 0 8px">' + rad("setup.exe", S.exe === 0, "exe:0") + rad("redist\\vc_redist.x64.exe", S.exe === 1, "exe:1") + "</div>";
   }
@@ -331,7 +345,7 @@ if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd
     prompt: function () {
       return '<p><span class="ping">@you</span> Download finished: <code>Dummy.Game</code><br>Found 2 exes. Pick exe to run:</p>' + exes() +
         '<div class="row" style="margin-bottom:8px">' + btn("Run it", "ok", "go:welcome") + "</div>" +
-        '<div class="row">' + btn("Move to C:\\Games", "pri", "go:move") + btn("Move to…", "", "noop", true) + btn("Skip", "", "go:skipped") + "</div>";
+        '<div class="row">' + btn("📁 Move to C:\\Games", "pri", "go:move") + btn("✏️ Move to…", "", "noop", true) + btn("Skip", "", "go:skipped") + "</div>";
     },
     move: function () {
       return '<p>Move <code>D:\\Downloads\\Dummy.Game</code><br>(212 files, 3.4 GB)<br>to <code>C:\\Games\\Dummy.Game</code>?</p><div class="row">' + btn("Yes, move it", "ok", "go:moved") + btn("Cancel", "", "go:prompt") + "</div>";
@@ -352,8 +366,8 @@ if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd
         btn("&lt; Back", "", "go:license") + btn("Next &gt;", "ok", "go:folder") + btn("Cancel", "bad", "go:cancelled"));
     },
     folder: function () {
-      return embed("Dummy Game Setup", "Choose Install Location", "", btn("✏️ " + esc(S.path), "", "noop", true) + btn("📁 Install to C:\\Games\\Dummy Game", "ok", "path:C:\\Games\\Dummy Game") + btn("📁 Install to D:\\Apps\\Dummy Game", "pri", "path:D:\\Apps\\Dummy Game"),
-        btn("&lt; Back", "", "go:components") + btn("Next &gt;", "ok", "go:options") + btn("Cancel", "bad", "go:cancelled"));
+      return embed("Dummy Game Setup", "Choose Install Location", "", btn("✏️ 1: " + esc(S.path), "", "noop", true) + pick("C:\\Games\\Dummy Game", "ok") + pick("C:\\Program Files\\Dummy Game", "pri")) +
+        '<div class="row" style="margin-top:8px">' + btn("&lt; Back", "", "go:components") + btn("Next &gt;", "ok", "go:options") + btn("Cancel", "bad", "go:cancelled") + "</div>";
     },
     options: function () {
       return embed("Dummy Game Setup", "Options. Will install to <code>" + esc(S.path) + "</code>", chk("Create a desktop shortcut", "shortcut") + chk("Add to the Start menu", "start") + chk("Send anonymous usage data", "usage"),
