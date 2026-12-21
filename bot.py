@@ -338,6 +338,11 @@ class Controller:
         try:
             print(f"action: {getattr(fn, '__name__', fn)} args={args!r}")
             await run(fn, *args)
+        except IndexError:
+            # A stale click (double-click, or the page already moved on): the control isn't there any more.
+            print("action: stale click, that control is no longer on the page")
+            await interaction.followup.send(
+                "That button isn't on the page any more (the installer already moved on).", ephemeral=True)
         except Exception as e:
             traceback.print_exc()
             await interaction.followup.send(
