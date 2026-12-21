@@ -11,6 +11,9 @@ fields. You click in Discord, the bot clicks in the installer, and the message u
 - **Mirrors the installer.** Buttons (Next, Install, ...), checkboxes, radio buttons, component trees and text fields.
   A **Screenshot** button covers pages that can't be read.
 - **Picks the install folder.** Type any path (✏️), or press the green **Install to C:\Games\<default folder name>** button.
+- **Tracks and controls JDownloader.** `/downloads` opens a live panel with every package's progress, speed and ETA,
+  Start / Pause / Stop buttons, per-package Pause, Force start and Remove, and a file list. `/add` (or the panel's
+  **Add links** button) adds links. See *Control JDownloader from Discord* below.
 - **Cleans up.** The bot deletes its message 15 seconds after the installer finishes, is stopped or is skipped.
 - **Tray icon.** Shows the connection status, with Edit settings, View log, Restart, Stop and Uninstall.
 - **One-file installer.** Python and every library are bundled, so there is nothing else to install.
@@ -18,7 +21,7 @@ fields. You click in Discord, the bot clicks in the installer, and the message u
 ## Install (Windows)
 1. **Create the bot.** Go to <https://discord.com/developers/applications> and choose New Application > Bot.
    Copy the **token**. No privileged intents are needed.
-2. **Add it to your server.** In the same page go to OAuth2 > URL Generator, tick the scope `bot`, and tick the permissions
+2. **Add it to your server.** In the same page go to OAuth2 > URL Generator, tick the scopes `bot` **and `applications.commands`** (needed for the slash commands), and tick the permissions
    View Channels, Send Messages, Embed Links and Attach Files. Open the generated URL and add the bot to your private server.
 3. **Copy two IDs.** In Discord turn on Settings > Advanced > Developer Mode. Right-click the channel you want the bot to use and
    choose Copy ID. Then right-click your own name and choose Copy ID.
@@ -49,6 +52,24 @@ The installer puts a file with the right paths in the Start menu: **JD Installer
 Using both entries is safe: a folder holding only archives has no exe yet, so the bot stays quiet until extraction finishes.
 The bot searches subfolders, but it won't find the exe if you extract to a folder outside the download folder.
 
+## Control JDownloader from Discord
+The bot can show your downloads and control them with two slash commands. They're owner-only, like everything else.
+
+One-time setup in JDownloader: Settings > Advanced Settings > search `RemoteAPI` > enable **Deprecated API**
+(keep "localhost only" on, since the bot runs on the same PC). The default port is 3128; if you changed it, set
+`jd_url` in `config.json`.
+
+- **`/downloads`** posts a live panel in the channel that updates itself every few seconds for 20 minutes
+  (press 🔄 to keep it going). It shows each package's progress bar, speed and ETA.
+  - **Start / Resume, Pause, Stop** control all downloads.
+  - **Manage a package...** (dropdown) opens one package: per-file progress, **Pause/Resume**, **Force start** and
+    **Remove** (asks first; it only removes the package from JDownloader's list, never your files).
+  - **Add links** opens a box where you paste links, one per line.
+- **`/add`** opens the same add-links box. Answer "yes" to start downloading straight away, or "no" to leave the links in JDownloader's link grabber.
+
+If you added the bot to your server before this feature existed, re-invite it with the `applications.commands`
+scope ticked (step 2 above), or the slash commands won't appear. Restart the bot afterwards.
+
 ## Test it
 With the bot running, run this in PowerShell (use a folder that contains an exe):
 ```powershell
@@ -69,6 +90,7 @@ They live in `C:\ProgramData\JDInstallerBot\config.json` (tray icon > Edit setti
 | `delete_when_done` | Delete the bot's message after the installer finishes, is stopped or is skipped. | `true` |
 | `delete_delay_seconds` | How long to wait before deleting. | `15` |
 | `port` | Local port the notifier talks to. | `8765` |
+| `jd_url` | Where JDownloader's Deprecated API listens (for `/downloads` and `/add`). | `http://127.0.0.1:3128` |
 
 In `config.json`, Windows paths need doubled backslashes (`"C:\\Games"`) or forward slashes (`"C:/Games"`).
 The bot forgives single backslashes and shows a message box instead of crashing if the file is broken.
@@ -81,6 +103,8 @@ click installers that ask for admin rights. Installers that ask for admin would 
 ## Troubleshooting
 - **Nothing appears in Discord:** check the tray icon says connected, the bot was added to the server (step 2), and the channel ID is right. Look at `bot.log`.
 - **"Requires elevation" when starting it:** start it from the Start menu, or right-click it and choose Run as administrator.
+- **`/downloads` isn't in Discord's slash menu:** re-invite the bot with the `applications.commands` scope ticked, restart it, and check `bot.log` for "Slash commands ready".
+- **The panel says it can't reach JDownloader:** JDownloader must be running with the Deprecated API enabled (see above).
 - **A page shows no controls:** use the Screenshot button, or the installer uses a custom-drawn UI.
 - **"This interaction failed" in Discord:** the message is old (the bot restarted). Trigger a new one.
 - **Logs:** `C:\ProgramData\JDInstallerBot\bot.log` and `notify.log`.

@@ -1,0 +1,434 @@
+"""Discord slash commands that show and control JDownloader: /downloads (live panel) and /add (add links).
+
+The panel is a normal channel message (not an interaction reply) so it can keep updating past Discord's
+15-minute interaction-token limit. It refreshes itself every few seconds for a while, then asks you to
+press Refresh."""
+import asyncio
+import json
+import time
+import traceback
+
+import discord
+
+import jd as jdapi
+
+REFRESH_SECONDS = 5
+AUTO_REFRESH_MINUTES = 20
+LIST_LINES = 10          # packages shown in the overview text
+FILE_LINES = 12          # files shown in a package's detail view
+
+_active = None           # the one live panel; opening a new one removes the old
+
+
+# ---- formatting ---------------------------------------------------------------------
+
+def size(n):
+    n = float(n or 0)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def eta(seconds):
+    s = int(seconds or 0)
+    if s <= 0:
+        return ""
+    if s >= 3600:
+        return f"{s // 3600}h {s % 3600 // 60}m"
+    if s >= 60:
+        return f"{s // 60}m {s % 60}s"
+    return f"{s}s"
+
+
+def fraction(item):
+    if item.get("finished"):
+        return 1.0
+    total = item.get("bytesTotal") or 0
+    return min(1.0, (item.get("bytesLoaded") or 0) / total) if total > 0 else 0.0
+
+
+def bar(frac, width=10):
+    filled = int(round(frac * width))
+    return "▰" * filled + "▱" * (width - filled)
+
+
+def clip(s, n):
+    s = s or ""
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def icon(item):
+    if item.get("finished"):
+        return "✅"
+    if item.get("enabled") is False:
+        return "⏸"
+    if item.get("running") or (item.get("speed") or 0) > 0:
+        return "⬇️"
+    return "⏳"
+
+
+def detail_line(item):
+    bits = [f"{bar(fraction(item))} {fraction(item) * 100:.0f}%"]
+    total = item.get("bytesTotal") or 0
+    if total:
+        bits.append(f"{size(item.get('bytesLoaded'))}/{size(total)}")
+    if (item.get("speed") or 0) > 0:
+        bits.append(f"{size(item['speed'])}/s")
+        e = eta(item.get("eta"))
+        if e:
+            bits.append(f"ETA {e}")
+    status = item.get("status")
+    if status and not item.get("finished"):
+        bits.append(clip(status, 40))
+    return " · ".join(bits)
+
+
+def sort_packages(pkgs):
+    # Unfinished first, running ones at the top.
+    return sorted(pkgs, key=lambda p: (bool(p.get("finished")), not (p.get("running") or (p.get("speed") or 0) > 0)))
+
+
+# ---- views --------------------------------------------------------------------------
+
+class OwnerView(discord.ui.View):
+    def __init__(self, ctl):
+        super().__init__(timeout=None)
+        self.ctl = ctl
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id not in self.ctl.user_ids:
+            await interaction.response.send_message("This isn't yours.", ephemeral=True)
+            return False
+        return True
+
+    async def on_error(self, interaction, error, item):
+        traceback.print_exception(type(error), error, error.__traceback__)
+        text = f"Something went wrong: {type(error).__name__}: {clip(str(error), 300)}"
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(text, ephemeral=True)
+            else:
+                await interaction.response.send_message(text, ephemeral=True)
+        except Exception:
+            pass
+
+
+def _button(view, label, callback, style=discord.ButtonStyle.secondary, row=None, disabled=False):
+    b = discord.ui.Button(label=label, style=style, row=row, disabled=disabled)
+    b.callback = callback
+    view.add_item(b)
+    return b
+
+
+class AddModal(discord.ui.Modal):
+    def __init__(self, ctl_or_jd):
+        super().__init__(title="Add links to JDownloader")
+        self.ctl = ctl_or_jd if isinstance(ctl_or_jd, Controller) else None
+        self.jd = ctl_or_jd.jd if self.ctl else ctl_or_jd
+        self.links = discord.ui.TextInput(
+            label="Links (one per line)", style=discord.TextStyle.paragraph, required=True, max_length=4000)
+        self.start = discord.ui.TextInput(
+            label="Start downloading right away? (yes/no)", default="yes", required=False, max_length=5)
+        self.add_item(self.links)
+        self.add_item(self.start)
+
+    async def on_submit(self, interaction):
+        await interaction.response.defer(ephemeral=True)
+        text = "\n".join(ln.strip() for ln in self.links.value.splitlines() if ln.strip())
+        count = len(text.splitlines())
+        if not count:
+            await interaction.followup.send("Nothing to add.", ephemeral=True)
+            return
+        autostart = (self.start.value or "yes").strip().lower() not in ("n", "no", "false", "0")
+        try:
+            await self.jd.add_links(text, autostart)
+        except jdapi.JDError as e:
+            await interaction.followup.send(f"Couldn't add links: {e}", ephemeral=True)
+            return
+        note = "They'll appear in the list in a few seconds." if autostart else "They're in JDownloader's link grabber."
+        await interaction.followup.send(f"Sent {count} line(s) to JDownloader. {note}", ephemeral=True)
+        if self.ctl:
+            self.ctl.restart_auto()
+            await asyncio.sleep(2)
+            await self.ctl.refresh(force=True)
+
+    async def on_error(self, interaction, error):
+        traceback.print_exception(type(error), error, error.__traceback__)
+        try:
+            msg = f"Something went wrong: {type(error).__name__}: {clip(str(error), 300)}"
+            if interaction.response.is_done():
+                await interaction.followup.send(msg, ephemeral=True)
+            else:
+                await interaction.response.send_message(msg, ephemeral=True)
+        except Exception:
+            pass
+
+
+class Controller:
+    """One live panel message: an overview of all packages, a package detail page, or a remove confirmation."""
+
+    def __init__(self, jd, user_ids):
+        self.jd, self.user_ids = jd, user_ids
+        self.message = None
+        self.view = None
+        self.mode = "list"          # list | detail | confirm
+        self.pkg_id = None
+        self.sig = None
+        self.lock = asyncio.Lock()
+        self.task = None
+        self.auto = True
+        self.closed = False
+        self.errors = 0
+
+    # ---- building ---------------------------------------------------------------
+
+    async def build(self):
+        try:
+            if self.mode == "list":
+                return await self._build_list()
+            return await self._build_detail()
+        except jdapi.JDUnavailable as e:
+            embed = discord.Embed(title="JDownloader", description=f"⚠️ {e}", colour=discord.Colour.orange())
+            view = OwnerView(self)
+            _button(view, "🔄", self.on_refresh)
+            return embed, view
+
+    def _footer(self, embed):
+        embed.set_footer(text="Updates automatically" if self.auto else "Auto-update paused: press 🔄")
+        return embed
+
+    async def _build_list(self):
+        state, speed, pkgs = await asyncio.gather(self.jd.state(), self.jd.speed(), self.jd.packages())
+        pkgs = sort_packages(pkgs)
+        active = [p for p in pkgs if not p.get("finished")]
+        total = sum(p.get("bytesTotal") or 0 for p in active)
+        loaded = sum(p.get("bytesLoaded") or 0 for p in active)
+        head = f"**{state or 'UNKNOWN'}** · {size(speed)}/s"
+        if total:
+            head += f" · {len(active)} active · {size(loaded)}/{size(total)} ({loaded / total * 100:.0f}%)"
+        lines = [head, ""]
+        for p in pkgs[:LIST_LINES]:
+            lines.append(f"{icon(p)} **{clip(p.get('name'), 60)}**\n{detail_line(p)}")
+        if len(pkgs) > LIST_LINES:
+            lines.append(f"…and {len(pkgs) - LIST_LINES} more")
+        if not pkgs:
+            lines.append("Nothing in the download list.")
+        embed = discord.Embed(title="JDownloader downloads", description=clip("\n".join(lines), 4000),
+                              colour=discord.Colour.blurple())
+        self._footer(embed)
+
+        view = OwnerView(self)
+        running = state == "RUNNING"
+        paused = state == "PAUSE"
+        _button(view, "▶ Resume" if paused else "▶ Start", self.on_start,
+                discord.ButtonStyle.success, row=0, disabled=running)
+        _button(view, "⏸ Pause", self.on_pause, row=0, disabled=not running)
+        _button(view, "⏹ Stop", self.on_stop, discord.ButtonStyle.danger, row=0,
+                disabled=state in ("STOPPED", "STOPPING", "IDLE"))
+        _button(view, "➕ Add links", self.on_add, discord.ButtonStyle.primary, row=0)
+        _button(view, "🔄", self.on_refresh, row=0)
+        if pkgs:
+            options = [
+                discord.SelectOption(label=clip(p.get("name") or "?", 100), value=str(p["uuid"]),
+                                     description=clip(f"{fraction(p) * 100:.0f}%"
+                                                      f"{' · paused' if p.get('enabled') is False else ''}", 100),
+                                     emoji=icon(p))
+                for p in pkgs[:25]
+            ]
+            sel = discord.ui.Select(placeholder="Manage a package…", options=options, row=1)
+            sel.callback = self.on_pick
+            view.add_item(sel)
+        return embed, view
+
+    async def _build_detail(self):
+        pkgs = await self.jd.packages()
+        pkg = next((p for p in pkgs if p["uuid"] == self.pkg_id), None)
+        if pkg is None:          # finished and removed, or removed elsewhere
+            self.mode, self.pkg_id = "list", None
+            return await self._build_list()
+        if self.mode == "confirm":
+            embed = discord.Embed(
+                title="Remove this package?",
+                description=f"**{clip(pkg.get('name'), 100)}**\nIt's removed from JDownloader's list. "
+                            f"Files already on disk are kept.",
+                colour=discord.Colour.red())
+            view = OwnerView(self)
+            _button(view, "Yes, remove", self.on_remove_yes, discord.ButtonStyle.danger)
+            _button(view, "Cancel", self.on_back)
+            return embed, view
+
+        links = await self.jd.links(self.pkg_id)
+        links.sort(key=lambda l: (bool(l.get("finished")), not l.get("running")))
+        lines = [detail_line(pkg), f"`{clip(pkg.get('saveTo') or '', 120)}`", ""]
+        for l in links[:FILE_LINES]:
+            host = f" ({l['host']})" if l.get("host") else ""
+            lines.append(f"{icon(l)} {clip(l.get('name'), 50)}{host}\n{detail_line(l)}")
+        if len(links) > FILE_LINES:
+            lines.append(f"…and {len(links) - FILE_LINES} more files")
+        embed = discord.Embed(title=clip(f"{icon(pkg)} {pkg.get('name')}", 250),
+                              description=clip("\n".join(lines), 4000), colour=discord.Colour.blurple())
+        self._footer(embed)
+        view = OwnerView(self)
+        paused = pkg.get("enabled") is False
+        _button(view, "▶ Resume" if paused else "⏸ Pause", self.on_toggle_pkg, row=0)
+        _button(view, "⚡ Force start", self.on_force, row=0)
+        _button(view, "🗑 Remove", self.on_remove, discord.ButtonStyle.danger, row=0)
+        _button(view, "⬅ Back", self.on_back, row=0)
+        _button(view, "🔄", self.on_refresh, row=0)
+        return embed, view
+
+    # ---- updating the message ------------------------------------------------------
+
+    @staticmethod
+    def _view_sig(view):
+        out = []
+        for c in view.children:
+            opts = tuple((o.value, o.description) for o in getattr(c, "options", []) or [])
+            out.append((c.type.value, getattr(c, "label", None), c.disabled, opts))
+        return tuple(out)
+
+    async def refresh(self, force=False):
+        async with self.lock:
+            if self.closed or self.message is None:
+                return
+            embed, view = await self.build()
+            sig = (json.dumps(embed.to_dict(), sort_keys=True), self._view_sig(view))
+            if sig == self.sig and not force:
+                view.stop()
+                return
+            self.sig = sig
+            old, self.view = self.view, view
+            await self.message.edit(embed=embed, view=view)
+            if old:
+                old.stop()
+
+    def attach(self, message, view):
+        self.message, self.view = message, view
+        self.sig = None
+        self.restart_auto()
+
+    def restart_auto(self):
+        self.auto = True
+        if self.task and not self.task.done():
+            self.task.cancel()
+        self.task = asyncio.create_task(self._auto_loop())
+
+    async def _auto_loop(self):
+        end = time.time() + AUTO_REFRESH_MINUTES * 60
+        while time.time() < end and not self.closed:
+            await asyncio.sleep(REFRESH_SECONDS)
+            try:
+                await self.refresh()
+            except discord.NotFound:
+                self.closed = True
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                self.errors += 1
+                if self.errors <= 3:
+                    print(f"downloads panel refresh failed: {type(e).__name__}: {e}")
+        if not self.closed:
+            self.auto = False
+            try:
+                await self.refresh(force=True)
+            except Exception:
+                pass
+
+    async def close(self):
+        self.closed = True
+        if self.task and not self.task.done():
+            self.task.cancel()
+        try:
+            if self.message:
+                await self.message.delete()
+        except Exception:
+            pass
+
+    # ---- button handlers -----------------------------------------------------------
+
+    async def _do(self, interaction, fn, *args):
+        await interaction.response.defer()
+        try:
+            await fn(*args)
+        except jdapi.JDError as e:
+            await interaction.followup.send(f"JDownloader said no: {e}", ephemeral=True)
+        self.restart_auto()
+        await asyncio.sleep(0.4)       # give JDownloader a moment to apply the change
+        await self.refresh(force=True)
+
+    async def on_start(self, interaction):
+        async def go():
+            if await self.jd.state() == "PAUSE":
+                await self.jd.pause(False)
+            else:
+                await self.jd.start()
+
+        await self._do(interaction, go)
+
+    async def on_pause(self, interaction):
+        await self._do(interaction, self.jd.pause, True)
+
+    async def on_stop(self, interaction):
+        await self._do(interaction, self.jd.stop)
+
+    async def on_refresh(self, interaction):
+        await self._do(interaction, asyncio.sleep, 0)
+
+    async def on_add(self, interaction):
+        await interaction.response.send_modal(AddModal(self))
+
+    async def on_pick(self, interaction):
+        self.pkg_id = int(interaction.data["values"][0])
+        self.mode = "detail"
+        await self._do(interaction, asyncio.sleep, 0)
+
+    async def on_back(self, interaction):
+        self.mode, self.pkg_id = "list", None
+        await self._do(interaction, asyncio.sleep, 0)
+
+    async def on_toggle_pkg(self, interaction):
+        async def go():
+            pkgs = await self.jd.packages()
+            pkg = next((p for p in pkgs if p["uuid"] == self.pkg_id), None)
+            paused = pkg is not None and pkg.get("enabled") is False
+            await self.jd.set_package_enabled(self.pkg_id, paused)      # paused -> enable, running -> disable
+
+        await self._do(interaction, go)
+
+    async def on_force(self, interaction):
+        await self._do(interaction, self.jd.force_start_package, self.pkg_id)
+
+    async def on_remove(self, interaction):
+        self.mode = "confirm"
+        await self._do(interaction, asyncio.sleep, 0)
+
+    async def on_remove_yes(self, interaction):
+        pid = self.pkg_id
+        self.mode, self.pkg_id = "list", None
+        await self._do(interaction, self.jd.remove_package, pid)
+
+
+# ---- slash commands -----------------------------------------------------------------
+
+def register(tree, jd, user_ids):
+    @tree.command(name="downloads", description="Show and control your JDownloader downloads")
+    async def downloads(interaction: discord.Interaction):
+        global _active
+        await interaction.response.send_message("Opening the downloads panel…", ephemeral=True)
+        if _active is not None:
+            await _active.close()
+        ctl = Controller(jd, user_ids)
+        embed, view = await ctl.build()
+        msg = await interaction.channel.send(embed=embed, view=view)
+        ctl.attach(msg, view)
+        _active = ctl
+        try:
+            await interaction.delete_original_response()
+        except Exception:
+            pass
+
+    @tree.command(name="add", description="Add links to JDownloader")
+    async def add(interaction: discord.Interaction):
+        await interaction.response.send_modal(AddModal(jd))

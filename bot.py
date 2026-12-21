@@ -11,8 +11,11 @@ from pathlib import Path
 
 import discord
 from aiohttp import web
+from discord import app_commands
 
 import appconfig
+import downloads
+import jd as jdapi
 import installer_ui as ui
 
 appconfig.setup_logging()
@@ -31,6 +34,8 @@ INSTALL_ROOT = ntpath.normpath(CFG.get("default_install_root") or "C:\\Games")
 # Remove the bot's message from the channel a little while after the installer finishes (or is skipped/stopped).
 DELETE_WHEN_DONE = bool(CFG.get("delete_when_done", True))
 DELETE_DELAY = float(CFG.get("delete_delay_seconds", 15))
+# Where JDownloader's local "Deprecated API" listens (for the /downloads and /add commands).
+JD_URL = CFG.get("jd_url") or "http://127.0.0.1:3128"
 PATH_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")  # looks like C:\... or \\server\...
 
 # pywinauto/COM must stay on a single thread.
@@ -427,7 +432,51 @@ async def handle_new(request):
     return web.json_response({"ok": True})
 
 
+class OwnerTree(app_commands.CommandTree):
+    """Slash commands are owner-only too."""
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id not in USER_IDS:
+            await interaction.response.send_message("This isn't yours.", ephemeral=True)
+            return False
+        return True
+
+    async def on_error(self, interaction, error):
+        traceback.print_exception(type(error), error, error.__traceback__)
+        text = f"Something went wrong: {type(error).__name__}: {short(str(error), 300)}"
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(text, ephemeral=True)
+            else:
+                await interaction.response.send_message(text, ephemeral=True)
+        except Exception:
+            pass
+
+
 class InstallerBot(discord.Client):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.tree = OwnerTree(self)
+        self.jd = jdapi.JD(JD_URL)
+        downloads.register(self.tree, self.jd, USER_IDS)
+        self._synced = False
+
+    async def on_ready(self):
+        # Register the slash commands in the server that holds the channel (instant, unlike global commands).
+        if self._synced:
+            return
+        try:
+            channel = self.get_channel(CHANNEL_ID) or await self.fetch_channel(CHANNEL_ID)
+            self.tree.copy_global_to(guild=channel.guild)
+            await self.tree.sync(guild=channel.guild)
+            self._synced = True
+            print("Slash commands ready: /downloads, /add")
+        except discord.Forbidden:
+            print("Couldn't register slash commands: the bot needs the 'applications.commands' scope. "
+                  "Re-invite it with that scope ticked (README, step 2).")
+        except Exception as e:
+            print(f"Couldn't register slash commands: {type(e).__name__}: {e}")
+
     async def setup_hook(self):
         app = web.Application()
         app.add_routes([web.post("/new", handle_new)])
