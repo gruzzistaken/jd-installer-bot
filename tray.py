@@ -82,17 +82,30 @@ def _uninstall(icon, item):
     os._exit(0)
 
 
-def _check_now(bot):
+def _refresh_menu(icon):
+    # On Windows pystray builds the menu once and does not redraw it after an item is clicked, so the
+    # checkmarks stay stale until this is called.
+    try:
+        if icon is not None:
+            icon.update_menu()
+    except Exception as e:
+        print(f"tray: couldn't refresh the menu: {e}")
+
+
+def _report(text):
+    """Show the result of a tray action. A message box, not a balloon: Windows often hides balloons."""
+    print(f"tray: {text}")
+    threading.Thread(target=_message, args=(text, "JD Installer Bot", 0x40), daemon=True).start()
+
+
+def _check_now(bot, prefix=""):
     def run(icon, item):
         def work():
             try:
                 text = asyncio.run_coroutine_threadsafe(bot.updater.check_now(), bot.loop).result(timeout=300)
             except Exception as e:
                 text = f"Couldn't check for updates: {e}"
-            try:
-                icon.notify(text, "JD Installer Bot")
-            except Exception:
-                _message(text, "JD Installer Bot", 0x40)
+            _report(prefix + text)
 
         threading.Thread(target=work, daemon=True).start()   # a download can take a while; keep the menu responsive
 
@@ -104,6 +117,7 @@ def _toggle_auto(icon, item):
         appconfig.update_config(auto_update=not bool(appconfig.get_setting("auto_update", True)))
     except Exception as e:
         _message(f"Couldn't save the setting:\n{e}", "JD Installer Bot", 0x10)
+    _refresh_menu(icon)
 
 
 def _set_channel(bot, channel):
@@ -120,7 +134,9 @@ def _set_channel(bot, channel):
         except Exception as e:
             _message(f"Couldn't save the setting:\n{e}", "JD Installer Bot", 0x10)
             return
-        _check_now(bot)(icon, item)
+        _refresh_menu(icon)
+        name = "developer builds" if channel == "dev" else "stable releases"
+        _check_now(bot, prefix=f"Now following {name}.\n\n")(icon, item)
 
     return run
 
