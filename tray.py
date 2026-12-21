@@ -24,8 +24,29 @@ def _icon_image():
 
 def _message(text, title, flags):
     import ctypes
-    # 0x10000 = MB_SETFOREGROUND so the box doesn't open behind other windows.
-    return ctypes.windll.user32.MessageBoxW(0, text, title, flags | 0x10000)
+    # 0x10000 = MB_SETFOREGROUND, 0x40000 = MB_TOPMOST, so the box does not open behind other windows.
+    return ctypes.windll.user32.MessageBoxW(0, text, title, flags | 0x50000)
+
+
+def _off_tray_thread(handler):
+    """Run a menu handler on its own thread. pystray calls handlers on the thread that runs the tray icon, from
+    inside its message handling, and a Yes/No box opened there was seen not reacting to clicks.
+    While one is still open, clicking the same item again does nothing, so boxes cannot pile up."""
+    open_box = threading.Lock()
+
+    def work(icon, item):
+        try:
+            handler(icon, item)
+        except Exception as e:
+            print(f"tray: {type(e).__name__}: {e}")
+        finally:
+            open_box.release()
+
+    def run(icon, item):    # pystray counts the arguments, so keep exactly these two
+        if open_box.acquire(blocking=False):
+            threading.Thread(target=work, args=(icon, item), daemon=True).start()
+
+    return run
 
 
 def _open_in_notepad(path):
@@ -35,6 +56,7 @@ def _open_in_notepad(path):
         _message(f"Couldn't open {path}\n\n{e}", "JD Installer Bot", 0x10)
 
 
+@_off_tray_thread
 def _edit_settings(icon, item):
     try:
         _open_in_notepad(appconfig.find_config())
@@ -60,6 +82,7 @@ def _stop(icon, item):
     os._exit(0)
 
 
+@_off_tray_thread
 def _uninstall(icon, item):
     if not appconfig.FROZEN:
         _message("Uninstall is only available in the version installed with the Windows installer.",
@@ -74,6 +97,7 @@ def _uninstall(icon, item):
         "Uninstall JD Installer Bot?\n\nThe bot will stop and the uninstaller will open. "
         "You'll be asked whether to delete your saved settings too.",
         "JD Installer Bot", 0x24)  # Yes/No + question icon
+    print(f"tray: uninstall question answered {answer} (6 = Yes)")
     if answer != 6:  # IDYES
         return
     subprocess.Popen([str(unins)])
@@ -112,6 +136,7 @@ def _check_now(bot, prefix=""):
     return run
 
 
+@_off_tray_thread
 def _toggle_auto(icon, item):
     try:
         appconfig.update_config(auto_update=not bool(appconfig.get_setting("auto_update", True)))
@@ -121,12 +146,14 @@ def _toggle_auto(icon, item):
 
 
 def _set_channel(bot, channel):
+    @_off_tray_thread
     def run(icon, item):
         if channel == "dev":
             answer = _message(
                 "Developer builds are the newest code straight from the main branch. They're untested and can "
                 "break things, including the bot's ability to drive installers.\n\nSwitch to developer builds?",
                 "JD Installer Bot", 0x34)   # Yes/No + warning icon
+            print(f"tray: developer builds question answered {answer} (6 = Yes)")
             if answer != 6:
                 return
         try:
