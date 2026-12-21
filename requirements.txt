@@ -1,4 +1,4 @@
-discord.py>=2.3
+discord.py>=2.4
 pywinauto>=0.6.8
 pillow
 pystray>=0.19

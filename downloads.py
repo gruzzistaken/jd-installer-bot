@@ -296,11 +296,11 @@ class Controller:
         _button(view, "➕ Add links", self.on_add, discord.ButtonStyle.primary, row=0)
         _button(view, "🔄", self.on_refresh, row=0)
         if pkgs:
+            # No progress in here: a changed option means a new dropdown, and that closes the one you have open.
+            # The text above the buttons shows the progress.
             options = [
                 discord.SelectOption(label=clip(p.get("name") or "?", 100), value=str(p["uuid"]),
-                                     description=clip(f"{fraction(p) * 100:.0f}%"
-                                                      f"{' · paused' if p.get('enabled') is False else ''}", 100),
-                                     emoji=icon(p))
+                                     description="Paused" if p.get("enabled") is False else None)
                 for p in pkgs[:25]
             ]
             sel = discord.ui.Select(placeholder="Manage a package…", options=options, row=1)
@@ -383,7 +383,8 @@ class Controller:
     def _view_sig(view):
         out = []
         for c in view.children:
-            opts = tuple((o.value, o.description) for o in getattr(c, "options", []) or [])
+            # Sorted: packages change places when one starts or finishes, which isn't worth a new dropdown either.
+            opts = tuple(sorted((o.value, o.label, o.description or "") for o in getattr(c, "options", []) or []))
             out.append((c.type.value, getattr(c, "label", None), c.disabled, opts))
         return tuple(out)
 
