@@ -35,6 +35,16 @@ Name: "{commonappdata}\JDInstallerBot"; Permissions: users-modify
 
 [Tasks]
 Name: "autostart"; Description: "Start the bot automatically when I sign in (runs as administrator)"
+Name: "contextmenu"; Description: "Add ""Install with JD Installer Bot"" to the right-click menu of folders and .exe files"
+
+[Registry]
+; Right-click a folder or an .exe > "Install with JD Installer Bot" asks the running bot to post the Run/Pick prompt.
+Root: HKLM; Subkey: "Software\Classes\Directory\shell\JDInstallerBot"; ValueType: string; ValueName: ""; ValueData: "Install with JD Installer Bot"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKLM; Subkey: "Software\Classes\Directory\shell\JDInstallerBot"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\jd-installer-bot.exe"; Tasks: contextmenu
+Root: HKLM; Subkey: "Software\Classes\Directory\shell\JDInstallerBot\command"; ValueType: string; ValueName: ""; ValueData: """{app}\jd-notify.exe"" --manual ""%1"""; Tasks: contextmenu
+Root: HKLM; Subkey: "Software\Classes\SystemFileAssociations\.exe\shell\JDInstallerBot"; ValueType: string; ValueName: ""; ValueData: "Install with JD Installer Bot"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKLM; Subkey: "Software\Classes\SystemFileAssociations\.exe\shell\JDInstallerBot"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\jd-installer-bot.exe"; Tasks: contextmenu
+Root: HKLM; Subkey: "Software\Classes\SystemFileAssociations\.exe\shell\JDInstallerBot\command"; ValueType: string; ValueName: ""; ValueData: """{app}\jd-notify.exe"" --manual ""%1"""; Tasks: contextmenu
 
 [Icons]
 ; The exe asks for admin rights itself (UAC prompt), so this works with a normal double-click.

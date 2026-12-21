@@ -26,12 +26,14 @@ def main():
         return 2
     # Join all args and strip stray quotes: some callers pass unquoted paths with spaces, or a
     # trailing backslash that turns the closing quote into part of the path.
-    folder = " ".join(sys.argv[1:]).strip().strip('"')
+    args = sys.argv[1:]
+    manual = "--manual" in args          # started by hand (right-click menu), not by JDownloader
+    folder = " ".join(a for a in args if a != "--manual").strip().strip('"')
     try:
         port = int(appconfig.load_config().get("port", 8765))
         req = urllib.request.Request(
             f"http://127.0.0.1:{port}/new",
-            data=json.dumps({"folder": folder}).encode("utf-8"),
+            data=json.dumps({"folder": folder, "manual": manual}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
         # Never go through a system/VPN proxy for a localhost call.

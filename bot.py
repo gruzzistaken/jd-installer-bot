@@ -166,22 +166,30 @@ def is_repeat(key, now):
     return (now - asked) < BURST_SECONDS or not answered
 
 
-async def announce(folder: Path):
-    exes = await asyncio.get_running_loop().run_in_executor(None, find_exes, folder)
+async def announce(folder: Path, manual=False):
+    """Ask in the channel which installer to run. `folder` may also be a single .exe.
+    Returns "posted", "none" (no exe found) or "repeat" (already asked)."""
+    if folder.is_file():
+        exes, root = [folder], folder.parent
+    else:
+        exes = await asyncio.get_running_loop().run_in_executor(None, find_exes, folder)
+        root = folder
     if not exes:
-        return
+        return "none"
     now = time.time()
     key = (str(folder).lower(), tuple(str(e).lower() for e in exes))
     if is_repeat(key, now):
         print(f"announce: ignoring repeat notification for {folder}")
-        return
+        return "repeat"
     _announced[key] = [now, False]
     channel = bot.get_channel(CHANNEL_ID) or await bot.fetch_channel(CHANNEL_ID)
+    what = "Install requested" if manual else "Download finished"
     if len(exes) == 1:
-        text = f"<@{USER_ID}> Download finished: `{folder.name}`\nRun `{exes[0].name}`?"
+        text = f"<@{USER_ID}> {what}: `{folder.name}`\nRun `{exes[0].name}`?"
     else:
-        text = f"<@{USER_ID}> Download finished: `{folder.name}`\nFound {len(exes)} exes. Pick exe to run:"
-    await channel.send(text, view=PickView(exes, folder, key))
+        text = f"<@{USER_ID}> {what}: `{folder.name}`\nFound {len(exes)} exes. Pick exe to run:"
+    await channel.send(text, view=PickView(exes, root, key))
+    return "posted"
 
 
 # ---------------------------------------------------------------------------------------
@@ -495,9 +503,9 @@ async def start_installer(message, exe: Path):
 async def handle_new(request):
     data = await request.json()
     folder = Path(data["folder"])
-    if not folder.is_dir():
-        return web.json_response({"ok": False, "error": "not a folder"}, status=400)
-    asyncio.create_task(announce(folder))
+    if not (folder.is_dir() or (folder.is_file() and folder.suffix.lower() == ".exe")):
+        return web.json_response({"ok": False, "error": "not a folder or an .exe"}, status=400)
+    asyncio.create_task(announce(folder, manual=bool(data.get("manual"))))
     return web.json_response({"ok": True})
 
 
@@ -529,6 +537,20 @@ class InstallerBot(discord.Client):
         self.jd = jdapi.JD(JD_URL)
         downloads.register(self.tree, self.jd, USER_IDS)
         self._synced = False
+
+        @self.tree.command(name="install", description="Run an installer that's already on this PC")
+        @app_commands.describe(path="Path to an installer .exe, or a folder that contains one")
+        async def install(interaction: discord.Interaction, path: str):
+            p = Path(path.strip().strip('"').strip("'"))
+            if not (p.is_dir() or (p.is_file() and p.suffix.lower() == ".exe")):
+                await interaction.response.send_message(
+                    f"I can't find an .exe or a folder at `{short(str(p), 200)}`.", ephemeral=True)
+                return
+            result = await announce(p, manual=True)
+            msg = {"posted": "Posted in the channel: pick it there.",
+                   "none": "I couldn't find an installer .exe in that folder.",
+                   "repeat": "I'm already asking about that one, scroll up to the existing prompt."}[result]
+            await interaction.response.send_message(msg, ephemeral=True)
 
     async def on_ready(self):
         # Register the slash commands in the server that holds the channel (instant, unlike global commands).
