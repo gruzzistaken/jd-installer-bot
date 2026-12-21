@@ -168,7 +168,7 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
         <h1>Click through installers from Discord</h1>
         <p class="lead">When JDownloader finishes a download, the bot asks which installer to run in your private Discord server. Then it shows each page of the installer as buttons and checkboxes. You click in Discord, it clicks in the installer.</p>
         <div class="actions">
-          <a class="btn primary" href="https://github.com/gruzzistaken/jd-installer-bot/releases/latest">Download v0.2.2 for Windows</a>
+          <a class="btn primary" href="https://github.com/gruzzistaken/jd-installer-bot/releases/download/v0.2.3/JDInstallerBot-Setup-0.2.3.exe">Download v0.2.3 for Windows</a>
           <a class="btn ghost" href="https://github.com/gruzzistaken/jd-installer-bot">View on GitHub</a>
         </div>
         <p class="fine">Latest stable release. Want the newest changes first? Get the <a href="https://github.com/gruzzistaken/jd-installer-bot/releases/tag/latest-build">developer build</a> (experimental).</p>
@@ -186,7 +186,21 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
 
     <section id="new">
       <div class="cols">
-        <h2>What's new in v0.2.2</h2>
+        <h2>What's new in v0.2.3</h2>
+        <dl>
+          <dt>Screenshots of the installer only</dt>
+          <dd>The installer window draws itself into the screenshot, so windows covering it no longer show up, and it works while minimized.</dd>
+          <dt><code>/clear</code></dt>
+          <dd>Deletes the bot's old prompts and screenshots from the channel. It needs the Read Message History permission.</dd>
+          <dt>Tidier update messages</dt>
+          <dd>"Updating to ..." is removed once the update finishes, and "Updated to ..." disappears after a minute. Messages about failed updates stay.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section id="new-0-2-2">
+      <div class="cols">
+        <h2>Fixed in v0.2.2</h2>
         <dl>
           <dt>Back to stable works</dt>
           <dd>Switching from developer builds back to stable now offers the newest numbered release, instead of saying you're up to date.</dd>
@@ -199,23 +213,6 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
           <dt>Tray boxes respond</dt>
           <dd>The Yes/No boxes from the tray menu, such as "Switch to developer builds?", react to clicks again and stay on top of other windows.</dd>
         </dl>
-      </div>
-    </section>
-
-    <section id="next">
-      <div class="cols">
-        <h2>Coming in the next release</h2>
-        <div>
-        <dl>
-          <dt>Screenshots of the installer only</dt>
-          <dd>The installer window draws itself into the screenshot, so windows covering it no longer show up, and it works while minimized.</dd>
-          <dt><code>/clear</code></dt>
-          <dd>Deletes the bot's old prompts and screenshots from the channel. It needs the Read Message History permission.</dd>
-          <dt>Tidier update messages</dt>
-          <dd>"Updating to ..." is removed once the update finishes, and "Updated to ..." disappears after a minute. Messages about failed updates stay.</dd>
-        </dl>
-        <p class="fine" style="margin-top:20px">These are in the <a href="https://github.com/gruzzistaken/jd-installer-bot/releases/tag/latest-build">developer build</a> now.</p>
-        </div>
       </div>
     </section>
 
