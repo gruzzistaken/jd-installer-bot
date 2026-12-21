@@ -65,6 +65,7 @@ One-time setup in JDownloader: Settings > Advanced Settings > search `RemoteAPI`
   - **Manage a package...** (dropdown) opens one package: per-file progress, **Pause/Resume**, **Force start** and
     **Remove** (asks first; it only removes the package from JDownloader's list, never your files).
   - **Add links** opens a box where you paste links, one per line.
+  - **✖ Close** deletes the panel (the next `/downloads` makes a fresh one).
 - **`/add`** opens the same add-links box. Answer "yes" to start downloading straight away, or "no" to leave the links in JDownloader's link grabber.
 
 If you added the bot to your server before this feature existed, re-invite it with the `applications.commands`

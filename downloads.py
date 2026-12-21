@@ -192,6 +192,7 @@ class Controller:
             embed = discord.Embed(title="JDownloader", description=f"⚠️ {e}", colour=discord.Colour.orange())
             view = OwnerView(self)
             _button(view, "🔄", self.on_refresh)
+            _button(view, "✖ Close", self.on_close)
             return embed, view
 
     def _footer(self, embed):
@@ -239,6 +240,7 @@ class Controller:
             sel = discord.ui.Select(placeholder="Manage a package…", options=options, row=1)
             sel.callback = self.on_pick
             view.add_item(sel)
+        _button(view, "✖ Close", self.on_close, row=2)
         return embed, view
 
     async def _build_detail(self):
@@ -276,6 +278,7 @@ class Controller:
         _button(view, "🗑 Remove", self.on_remove, discord.ButtonStyle.danger, row=0)
         _button(view, "⬅ Back", self.on_back, row=0)
         _button(view, "🔄", self.on_refresh, row=0)
+        _button(view, "✖ Close", self.on_close, row=1)
         return embed, view
 
     # ---- updating the message ------------------------------------------------------
@@ -375,6 +378,13 @@ class Controller:
 
     async def on_refresh(self, interaction):
         await self._do(interaction, asyncio.sleep, 0)
+
+    async def on_close(self, interaction):
+        global _active
+        await interaction.response.defer()
+        if _active is self:
+            _active = None
+        await self.close()
 
     async def on_add(self, interaction):
         await interaction.response.send_modal(AddModal(self))
