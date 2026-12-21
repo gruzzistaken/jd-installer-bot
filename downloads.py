@@ -5,6 +5,7 @@ The panel is a normal channel message (not an interaction reply) so it can keep 
 press Refresh."""
 import asyncio
 import json
+import os
 import time
 import traceback
 
@@ -15,7 +16,7 @@ import jd as jdapi
 REFRESH_SECONDS = 5
 AUTO_REFRESH_MINUTES = 20
 LIST_LINES = 10          # packages shown in the overview text
-FILE_LINES = 12          # files shown in a package's detail view
+FILES_PER_PAGE = 8       # files shown at once in a package's detail view (Discord allows 10 embeds in a message)
 
 _active = None           # the one live panel; opening a new one removes the old
 
@@ -114,13 +115,34 @@ def detail_line(item, status_len=40):
     return " · ".join(bits)
 
 
-def file_block(link, live=True):
-    """What the panel shows under one file's name."""
-    text = detail_line(link, 100)
+def short_names(names):
+    """Leave out the start that all files of a package share ("Some_Game.part1.rar" -> "part1.rar"). It's the package's
+    name again, and on a phone it pushes the part that differs out of sight."""
+    start = os.path.commonprefix(names) if len(set(names)) > 1 else ""
+    cut = max((start.rfind(c) for c in " _-.[("), default=-1) + 1
+    if cut < 8 or any("." not in n[cut:].strip(" _-.") for n in names):     # never leave just "rar"
+        return list(names)
+    return [n[cut:].lstrip(" _-.") for n in names]
+
+
+def reason_of(link):
+    """Why an unfinished file isn't downloading, as JDownloader puts it, or ""."""
+    return "" if link.get("finished") or (link.get("speed") or 0) > 0 else link.get("status") or ""
+
+
+def file_card(link, name, shared_reason="", live=True):
+    """One embed per file: its own box, with a coloured edge that shows its state."""
     left = 0 if link.get("finished") or link.get("enabled") is False else wait_left(link)
+    colour = {"✅": discord.Colour.green(), "⏸": discord.Colour.light_grey(), "⬇️": discord.Colour.blurple(),
+              "⏱️": discord.Colour.orange()}.get(icon(link), discord.Colour.dark_grey())
+    # The reason is left out when the box at the top already gives it for all files.
+    lines = [detail_line({**link, "status": None} if shared_reason or left else link, 100)]
     if left:
-        text += "\n" + wait_line(left, live)
-    return text
+        if not shared_reason:
+            lines.append(clip(reason_of(link), 150))
+        lines.append(wait_line(left, live))
+    return discord.Embed(title=f"{icon(link)} {plain(clip_middle(name, 60))}",
+                         description="\n".join(l for l in lines if l), colour=colour)
 
 
 def sort_packages(pkgs):
@@ -213,6 +235,7 @@ class Controller:
         self.view = None
         self.mode = "list"          # list | detail | confirm
         self.pkg_id = None
+        self.page = 0               # of the files in the detail page
         self.sig = None
         self.lock = asyncio.Lock()
         self.task = None
@@ -223,6 +246,7 @@ class Controller:
     # ---- building ---------------------------------------------------------------
 
     async def build(self):
+        """Returns (list of embeds, view)."""
         try:
             if self.mode == "list":
                 return await self._build_list()
@@ -232,7 +256,7 @@ class Controller:
             view = OwnerView(self)
             _button(view, "🔄", self.on_refresh)
             _button(view, "✖ Close", self.on_close)
-            return embed, view
+            return [embed], view
 
     def _footer(self, embed):
         embed.set_footer(text="Updates automatically" if self.auto else "Auto-update paused: press 🔄")
@@ -283,7 +307,7 @@ class Controller:
             sel.callback = self.on_pick
             view.add_item(sel)
         _button(view, "✖ Close", self.on_close, row=2)
-        return embed, view
+        return [embed], view
 
     async def _package_waits(self, pkgs):
         """{package id: seconds until its first waiting file goes on}, for packages where nothing is downloading."""
@@ -312,21 +336,34 @@ class Controller:
             view = OwnerView(self)
             _button(view, "Yes, remove", self.on_remove_yes, discord.ButtonStyle.danger)
             _button(view, "Cancel", self.on_back)
-            return embed, view
+            return [embed], view
 
         links = await self.jd.links(self.pkg_id)
         links.sort(key=lambda l: (bool(l.get("finished")), not l.get("running")))
-        lines = [detail_line(pkg), f"`{clip(pkg.get('saveTo') or '', 120)}`"]
-        embed = discord.Embed(title=clip(f"{icon(pkg)} {pkg.get('name')}", 250),
-                              description=clip("\n".join(lines), 4000), colour=discord.Colour.blurple())
-        # One field per file: Discord shows the name in bold and puts space between them.
-        for n, l in enumerate(links[:FILE_LINES], 1):
-            host = f" · {l['host']}" if l.get("host") else ""
-            embed.add_field(name=f"{icon(l)} {n}. {plain(clip_middle(l.get('name') or '?', 80))}{clip(host, 40)}",
-                            value=file_block(l, self.auto), inline=False)
-        if len(links) > FILE_LINES:
-            embed.add_field(name=f"…and {len(links) - FILE_LINES} more files", value="\u200b", inline=False)
-        self._footer(embed)
+        waiting = [wait_left(l) for l in links if not l.get("finished") and l.get("enabled") is not False and wait_left(l)]
+        reasons = {reason_of(l) for l in links if not l.get("finished")}
+        shared = reasons.pop() if len(reasons) == 1 else ""
+        hosts = sorted({l["host"] for l in links if l.get("host")})
+        done = sum(bool(l.get("finished")) for l in links)
+        pages = max(1, -(-len(links) // FILES_PER_PAGE))
+        self.page = min(self.page, pages - 1)
+        first = self.page * FILES_PER_PAGE
+        shown = links[first:first + FILES_PER_PAGE]
+
+        lines = [detail_line({**pkg, "status": None} if shared else pkg),
+                 f"{done} of {len(links)} files done" + (f" · {clip(', '.join(hosts), 80)}" if hosts else "")]
+        if shared:
+            lines.append(f"**{clip(shared, 150)}**")
+        if waiting and shared:
+            lines.append(wait_line(min(waiting), self.auto))
+        lines.append(f"`{clip(pkg.get('saveTo') or '', 120)}`")
+        head = discord.Embed(title=clip(f"{'⏱️' if waiting and shared else icon(pkg)} {plain(pkg.get('name') or '?')}", 250),
+                             description="\n".join(lines), colour=discord.Colour.blurple())
+        names = short_names([l.get("name") or "?" for l in links])[first:first + FILES_PER_PAGE]
+        embeds = [head] + [file_card(l, n, shared, self.auto) for l, n in zip(shown, names)]
+        if pages > 1:
+            head.description += f"\nFiles {first + 1}-{first + len(shown)} of {len(links)}"
+        self._footer(embeds[-1])
         view = OwnerView(self)
         paused = pkg.get("enabled") is False
         _button(view, "▶ Resume" if paused else "⏸ Pause", self.on_toggle_pkg, row=0)
@@ -334,8 +371,11 @@ class Controller:
         _button(view, "🗑 Remove", self.on_remove, discord.ButtonStyle.danger, row=0)
         _button(view, "⬅ Back", self.on_back, row=0)
         _button(view, "🔄", self.on_refresh, row=0)
+        if pages > 1:
+            _button(view, "◀ Files", self.on_page_back, row=1, disabled=self.page == 0)
+            _button(view, "Files ▶", self.on_page_next, row=1, disabled=self.page == pages - 1)
         _button(view, "✖ Close", self.on_close, row=1)
-        return embed, view
+        return embeds, view
 
     # ---- updating the message ------------------------------------------------------
 
@@ -351,20 +391,26 @@ class Controller:
         async with self.lock:
             if self.closed or self.message is None:
                 return
-            embed, view = await self.build()
-            sig = (json.dumps(embed.to_dict(), sort_keys=True), self._view_sig(view))
+            embeds, view = await self.build()
+            sig = (json.dumps([e.to_dict() for e in embeds], sort_keys=True), self._view_sig(view))
             if sig == self.sig and not force:
                 view.stop()
                 return
+            same_buttons = self.sig is not None and self.sig[1] == sig[1]
             self.sig = sig
+            if same_buttons and not force:
+                # Only the text changed. New buttons would close a dropdown you have open, every few seconds.
+                view.stop()
+                await self.message.edit(embeds=embeds)
+                return
             old, self.view = self.view, view
-            await self.message.edit(embed=embed, view=view)
+            await self.message.edit(embeds=embeds, view=view)
             if old:
                 old.stop()
 
     def attach(self, message, view):
         self.message, self.view = message, view
-        self.sig = None
+        self.sig = (None, self._view_sig(view))
         self.restart_auto()
 
     def restart_auto(self):
@@ -447,11 +493,19 @@ class Controller:
 
     async def on_pick(self, interaction):
         self.pkg_id = int(interaction.data["values"][0])
-        self.mode = "detail"
+        self.mode, self.page = "detail", 0
         await self._do(interaction, asyncio.sleep, 0)
 
     async def on_back(self, interaction):
         self.mode, self.pkg_id = "list", None
+        await self._do(interaction, asyncio.sleep, 0)
+
+    async def on_page_back(self, interaction):
+        self.page = max(0, self.page - 1)
+        await self._do(interaction, asyncio.sleep, 0)
+
+    async def on_page_next(self, interaction):
+        self.page += 1      # _build_detail keeps it in range
         await self._do(interaction, asyncio.sleep, 0)
 
     async def on_toggle_pkg(self, interaction):
@@ -489,8 +543,8 @@ def register(tree, jd, user_ids, elsewhere=lambda: None):
         if _active is not None:
             await _active.close()
         ctl = Controller(jd, user_ids)
-        embed, view = await ctl.build()
-        msg = await (send or interaction.channel.send)(embed=embed, view=view)
+        embeds, view = await ctl.build()
+        msg = await (send or interaction.channel.send)(embeds=embeds, view=view)
         ctl.attach(msg, view)
         _active = ctl
         try:

@@ -122,7 +122,7 @@ One-time setup in JDownloader: Settings > Advanced Settings > search `RemoteAPI`
   When JDownloader has to wait before it can go on (a hoster's wait time, a download limit, a site blocking it), the panel shows the
   reason, a countdown and the time it tries again.
   - **Start / Resume, Pause, Stop** control all downloads.
-  - **Manage a package...** (dropdown) opens one package: per-file progress, **Pause/Resume**, **Force start** and
+  - **Manage a package...** (dropdown) opens one package: a card for each file with its progress and wait time (8 per page), **Pause/Resume**, **Force start** and
     **Remove** (asks first; it only removes the package from JDownloader's list, never your files).
   - **Add links** opens a box where you paste links, one per line.
   - **✖ Close** deletes the panel (the next `/downloads` makes a fresh one).
