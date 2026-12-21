@@ -86,15 +86,17 @@ def find_exes(folder: Path):
 
 
 class PickView(OwnerView):
-    def __init__(self, exes, root):
+    def __init__(self, exes, root, key=None):
         super().__init__(timeout=None)
         self.exes = exes
+        self.key = key
 
         if len(exes) == 1:
             run_btn = discord.ui.Button(label="Run it", style=discord.ButtonStyle.success)
 
             async def on_run(interaction):
                 await interaction.response.defer()
+                mark_answered(self.key)
                 await start_installer(interaction.message, exes[0])
 
             run_btn.callback = on_run
@@ -110,6 +112,7 @@ class PickView(OwnerView):
 
             async def on_pick(interaction):
                 await interaction.response.defer()
+                mark_answered(self.key)
                 await start_installer(interaction.message, exes[int(sel.values[0])])
 
             sel.callback = on_pick
@@ -118,6 +121,7 @@ class PickView(OwnerView):
         skip = discord.ui.Button(label="Skip", style=discord.ButtonStyle.secondary)
 
         async def on_skip(interaction):
+            mark_answered(self.key)
             await interaction.response.edit_message(content="Skipped.", view=None)
             schedule_cleanup(interaction.message)
 
@@ -140,30 +144,44 @@ def schedule_cleanup(message):
     asyncio.create_task(_go())
 
 
-_recent = {}   # (folder, exes) -> time we asked about it
-DEDUPE_SECONDS = 600
+# JDownloader can notify more than once for the same download (one per archive, plus "package finished").
+# A repeat is ignored while the first prompt is still unanswered (for up to 30 minutes), or within a minute of it.
+# Once you've answered a prompt, the same download can be announced again (e.g. when you re-download to test).
+_announced = {}   # (folder, exes) -> [time asked, answered?]
+BURST_SECONDS = 60
+UNANSWERED_SECONDS = 1800
+
+
+def mark_answered(key):
+    if key in _announced:
+        _announced[key][1] = True
+
+
+def is_repeat(key, now):
+    for k in [k for k, (t, _) in _announced.items() if now - t > UNANSWERED_SECONDS]:
+        del _announced[k]
+    if key not in _announced:
+        return False
+    asked, answered = _announced[key]
+    return (now - asked) < BURST_SECONDS or not answered
 
 
 async def announce(folder: Path):
     exes = await asyncio.get_running_loop().run_in_executor(None, find_exes, folder)
     if not exes:
         return
-    # JDownloader can notify more than once for the same download (one per archive, plus "package finished").
-    # Don't ask twice about the same list of exes.
     now = time.time()
-    for k in [k for k, t in _recent.items() if now - t > DEDUPE_SECONDS]:
-        del _recent[k]
     key = (str(folder).lower(), tuple(str(e).lower() for e in exes))
-    if key in _recent:
+    if is_repeat(key, now):
         print(f"announce: ignoring repeat notification for {folder}")
         return
-    _recent[key] = now
+    _announced[key] = [now, False]
     channel = bot.get_channel(CHANNEL_ID) or await bot.fetch_channel(CHANNEL_ID)
     if len(exes) == 1:
         text = f"<@{USER_ID}> Download finished: `{folder.name}`\nRun `{exes[0].name}`?"
     else:
         text = f"<@{USER_ID}> Download finished: `{folder.name}`\nFound {len(exes)} exes. Pick exe to run:"
-    await channel.send(text, view=PickView(exes, folder))
+    await channel.send(text, view=PickView(exes, folder, key))
 
 
 # ---------------------------------------------------------------------------------------
