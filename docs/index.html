@@ -139,6 +139,7 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
   <header class="bar">
     <a class="brand" href="#top">JD Installer Bot</a>
     <nav aria-label="Page">
+      <a href="#new">What's new</a>
       <a href="#how">How it works</a>
       <a href="#features">Features</a>
       <a href="#setup">Set up</a>
@@ -166,6 +167,24 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
         <figcaption id="demo-cap">Try it. This is a simulation of the panel the bot keeps updating in your channel, and nothing is installed.<button class="replay" id="replay" type="button" hidden>Start over</button></figcaption>
       </figure>
     </div>
+
+    <section id="new">
+      <div class="cols">
+        <h2>What's new in v0.2.2</h2>
+        <dl>
+          <dt>Back to stable works</dt>
+          <dd>Switching from developer builds back to stable now offers the newest numbered release, instead of saying you're up to date.</dd>
+          <dt>One update at a time</dt>
+          <dd>Checking from the tray, <code>/update</code> and the automatic check at the same moment can no longer start a second download or installer.</dd>
+          <dt>No double moves</dt>
+          <dd>Pressing "Yes, move it" twice no longer starts a second move that could replace the success message with an error.</dd>
+          <dt>No retry loop</dt>
+          <dd>If an update installer fails early, for example when admin rights are refused, the bot offers it again instead of retrying it every few hours.</dd>
+          <dt>Tray boxes respond</dt>
+          <dd>The Yes/No boxes from the tray menu, such as "Switch to developer builds?", react to clicks again and stay on top of other windows.</dd>
+        </dl>
+      </div>
+    </section>
 
     <section id="how">
       <div class="cols">
