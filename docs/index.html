@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JD Installer Bot</title>
 <meta name="description" content="A Discord bot that asks which installer to run after a JDownloader download, then mirrors the installer's pages as buttons so you can click through it from Discord.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232B63D9'/%3E%3Ctext x='32' y='42' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='white' text-anchor='middle'%3EJD%3C/text%3E%3C/svg%3E">
+<meta property="og:type" content="website">
+<meta property="og:title" content="JD Installer Bot">
+<meta property="og:description" content="Click through installers from Discord. When JDownloader finishes a download, the bot asks which installer to run and shows its pages as buttons.">
+<meta property="og:url" content="https://gruzzistaken.github.io/jd-installer-bot/">
+<meta property="og:image" content="https://gruzzistaken.github.io/jd-installer-bot/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#2B63D9">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
@@ -118,6 +126,7 @@ pre code{background:none;padding:0;color:inherit;font-size:inherit}
 .safe li{border-left:3px solid var(--blue);padding-left:16px}
 .safe b{display:block}
 .safe span{color:var(--muted)}
+.soon{display:inline-block;vertical-align:2px;margin-left:6px;font:700 .7rem/1 var(--sans);letter-spacing:.04em;text-transform:uppercase;color:var(--green);border:1px solid var(--green);border-radius:4px;padding:3px 6px;white-space:nowrap}
 
 footer{border-top:1px solid var(--line);padding:32px 0 56px;color:var(--muted);font-size:.95rem}
 footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-between}
@@ -131,6 +140,11 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
   dt:first-of-type+dd{padding-top:4px}
   .safe{grid-template-columns:1fr}
 }
+@media (max-width:560px){
+  .bar{gap:10px}
+  .bar nav{gap:6px 16px;font-size:.95rem}
+  #stage{min-height:0}
+}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.progress i{transition:none}}
 </style>
 </head>
@@ -142,6 +156,7 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
       <a href="#new">What's new</a>
       <a href="#how">How it works</a>
       <a href="#features">Features</a>
+      <a href="#commands">Commands</a>
       <a href="#setup">Set up</a>
       <a href="https://github.com/gruzzistaken/jd-installer-bot">GitHub</a>
     </nav>
@@ -153,10 +168,11 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
         <h1>Click through installers from Discord</h1>
         <p class="lead">When JDownloader finishes a download, the bot asks which installer to run in your private Discord server. Then it shows each page of the installer as buttons and checkboxes. You click in Discord, it clicks in the installer.</p>
         <div class="actions">
-          <a class="btn primary" href="https://github.com/gruzzistaken/jd-installer-bot/releases/download/latest-build/JDInstallerBot-Setup-dev.exe">Download for Windows</a>
+          <a class="btn primary" href="https://github.com/gruzzistaken/jd-installer-bot/releases/latest">Download v0.2.2 for Windows</a>
           <a class="btn ghost" href="https://github.com/gruzzistaken/jd-installer-bot">View on GitHub</a>
         </div>
-        <p class="fine">Windows 10 and 11. The installer isn't code-signed, so SmartScreen may ask you to choose More info, then Run anyway.</p>
+        <p class="fine">Latest stable release. Want the newest changes first? Get the <a href="https://github.com/gruzzistaken/jd-installer-bot/releases/tag/latest-build">developer build</a> (experimental).</p>
+        <p class="fine" style="margin-top:8px">Windows 10 and 11. The installer isn't code-signed, so SmartScreen may ask you to choose More info, then Run anyway.</p>
       </div>
 
       <figure class="demo" aria-labelledby="demo-cap">
@@ -186,6 +202,23 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
       </div>
     </section>
 
+    <section id="next">
+      <div class="cols">
+        <h2>Coming in the next release</h2>
+        <div>
+        <dl>
+          <dt>Screenshots of the installer only</dt>
+          <dd>The installer window draws itself into the screenshot, so windows covering it no longer show up, and it works while minimized.</dd>
+          <dt><code>/clear</code></dt>
+          <dd>Deletes the bot's old prompts and screenshots from the channel. It needs the Read Message History permission.</dd>
+          <dt>Tidier update messages</dt>
+          <dd>"Updating to ..." is removed once the update finishes, and "Updated to ..." disappears after a minute. Messages about failed updates stay.</dd>
+        </dl>
+        <p class="fine" style="margin-top:20px">These are in the <a href="https://github.com/gruzzistaken/jd-installer-bot/releases/tag/latest-build">developer build</a> now.</p>
+        </div>
+      </div>
+    </section>
+
     <section id="how">
       <div class="cols">
         <h2>How it works</h2>
@@ -202,7 +235,7 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
         <h2>What you can do</h2>
         <dl>
           <dt>Fill in every page</dt>
-          <dd>Buttons, checkboxes, radio options, component lists and text fields show up as Discord controls. A Screenshot button covers pages the bot can't read.</dd>
+          <dd>Buttons, checkboxes, radio options, component lists and text fields show up as Discord controls. A Screenshot button covers pages the bot can't read. <span class="soon">Next release</span> Screenshots show only the installer, even when other windows cover it or it's minimized.</dd>
           <dt>Choose where it installs</dt>
           <dd>Type any path, or press <code>Install to C:\Games\Dummy Game</code>, which keeps the installer's own default folder name under your games folder.</dd>
           <dt>Move the download first</dt>
@@ -214,9 +247,27 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
           <dt>Stop an install for real</dt>
           <dd>Installers grey out Cancel while they install, so Stop offers <b>Kill installer</b>, which force-quits only the processes the bot started.</dd>
           <dt>Keeps itself current</dt>
-          <dd>It checks GitHub and installs new versions on its own, waiting while an installer session is open. Stay on stable releases, or switch to experimental developer builds from the tray icon.</dd>
+          <dd>It checks GitHub when it starts and every 6 hours, checks the download against its published SHA-256, installs it silently with your settings kept, and restarts. It waits while an installer or a folder move is in progress. Stay on stable releases, or switch to experimental developer builds from the tray icon. Turn off automatic installs to get an Update now / Later prompt instead.</dd>
           <dt>Runs on your PC</dt>
           <dd>A tray icon shows the connection and has Edit settings, Restart, Stop and Uninstall. Python and every library are bundled into the setup file.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section id="commands">
+      <div class="cols">
+        <h2>Commands</h2>
+        <dl>
+          <dt><code>/downloads</code></dt>
+          <dd>A live JDownloader panel with progress, speed, time left, start, pause and stop, per-package controls and a file list.</dd>
+          <dt><code>/add</code></dt>
+          <dd>Add links to JDownloader.</dd>
+          <dt><code>/install</code></dt>
+          <dd>Run an installer that's already on the PC, from a folder or an <code>.exe</code> path.</dd>
+          <dt><code>/update</code></dt>
+          <dd>Check for a new version now, on the update channel you chose.</dd>
+          <dt><code>/clear</code> <span class="soon">Next release</span></dt>
+          <dd>Delete every message the bot posted in the channel. Your own messages are never touched, and an open installer or folder move keeps its message.</dd>
         </dl>
       </div>
     </section>
@@ -226,9 +277,9 @@ footer .wrap{display:flex;gap:12px 28px;flex-wrap:wrap;justify-content:space-bet
         <h2>Set it up</h2>
         <ol class="setup">
           <li><div><span class="st">Create your own bot</span><p>At the Discord Developer Portal, make an application, add a bot and copy its token. No privileged intents are needed. Everyone who uses this runs their own bot.</p></div></li>
-          <li><div><span class="st">Add it to your server</span><p>In OAuth2, tick the scopes <code>bot</code> and <code>applications.commands</code>. Give it View Channels, Send Messages, Embed Links and Attach Files. Then turn on Developer Mode in Discord and copy your channel ID and user ID.</p></div></li>
+          <li><div><span class="st">Add it to your server</span><p>In OAuth2, tick the scopes <code>bot</code> and <code>applications.commands</code>. Give it View Channels, Send Messages, Embed Links, Attach Files and Read Message History. Then turn on Developer Mode in Discord and copy your channel ID and user ID.</p></div></li>
           <li><div><span class="st">Run the Windows installer</span><p>Download it from the button above or the <a href="https://github.com/gruzzistaken/jd-installer-bot/releases">Releases page</a>. It asks for the token and IDs, and can start the bot at sign-in.</p></div></li>
-          <li><div><span class="st">Connect JDownloader</span><p>In Settings, Extensions, Event Scripter, add a script with the trigger <b>Archive Extraction Finished</b>. Add it again with <b>Package Finished</b> for downloads that are a plain <code>.exe</code>. Leave "Synchronous execution" unticked. The same code works for both.</p>
+          <li><div><span class="st">Connect JDownloader</span><p>In Settings, Extensions, Event Scripter, add a script with the trigger <b>Archive Extraction Finished</b>. Add it again with <b>Package Finished</b> for downloads that are a plain <code>.exe</code>. Leave "Synchronous execution" unticked. The same code works for both. If you installed somewhere other than Program Files, use the copy with your path filled in from the Start menu: <b>JD Installer Bot</b>, <b>JDownloader Event Scripter snippet</b>.</p>
 <pre><code id="snip">var folder = null;
 try { folder = String(archive.getFolder()); } catch (e) {}
 if (!folder) { try { folder = String(package.getDownloadFolder()); } catch (e) {} }
@@ -255,7 +306,7 @@ if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd
 
 <footer>
   <div class="wrap">
-    <span>MIT license, Copyright 2026 Gruzz</span>
+    <span>MIT license, Copyright 2026 Gruzz · <a href="https://github.com/gruzzistaken/jd-installer-bot/releases">Changelog and all releases</a></span>
     <span>Also by Gruzz: <a href="https://github.com/gruzzistaken/playnite-jdownloader-progress">JDownloader progress for Playnite</a></span>
   </div>
 </footer>
@@ -267,7 +318,7 @@ if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd
   var timer = null;
   var S = {};
 
-  function reset() { S = { page: "prompt", accept: false, always: true, lang: true, tex: false, shortcut: true, start: true, usage: false, path: "C:\\Games\\Dummy Game", pct: 0 }; if (timer) { clearInterval(timer); timer = null; } replayBtn.hidden = true; }
+  function reset() { S = { page: "prompt", exe: 0, accept: false, always: true, lang: true, tex: false, shortcut: true, start: true, usage: false, path: "C:\\Games\\Dummy Game", pct: 0 }; if (timer) { clearInterval(timer); timer = null; } replayBtn.hidden = true; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function btn(label, cls, act, dis) { return '<button type="button" class="dbtn ' + (cls || "") + '" data-act="' + act + '"' + (dis ? " disabled" : "") + ">" + label + "</button>"; }
   function chk(label, key, locked) { return '<button type="button" class="chk' + (S[key] ? " on" : "") + '" data-act="toggle:' + key + '"' + (locked ? " disabled" : "") + ' role="checkbox" aria-checked="' + !!S[key] + '"><span class="box">' + (S[key] ? "&#10003;" : "") + "</span>" + label + "</button>"; }
@@ -276,17 +327,20 @@ if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd
     return '<div class="embed"><h3>' + title + "</h3>" + (body ? "<p>" + body + "</p>" : "") + (extra || "") + (items ? '<div class="items">' + items + "</div>" : "") + "</div>" + '<div class="row">' + buttons + "</div>";
   }
 
+  function exes() {
+    return '<div class="items" role="radiogroup" aria-label="Pick exe to run" style="margin:0 0 8px">' + rad("setup.exe", S.exe === 0, "exe:0") + rad("redist\\vc_redist.x64.exe", S.exe === 1, "exe:1") + "</div>";
+  }
   var pages = {
     prompt: function () {
-      return '<p><span class="ping">@you</span> Download finished: <b>Cool.Game</b><br>Found 2 exes. Pick exe to run:</p>' +
-        '<div class="row" style="margin-bottom:8px">' + btn("Run setup.exe", "ok", "go:welcome") + "</div>" +
+      return '<p><span class="ping">@you</span> Download finished: <code>Dummy.Game</code><br>Found 2 exes. Pick exe to run:</p>' + exes() +
+        '<div class="row" style="margin-bottom:8px">' + btn("Run it", "ok", "go:welcome") + "</div>" +
         '<div class="row">' + btn("Move to C:\\Games", "pri", "go:move") + btn("Move to…", "", "noop", true) + btn("Skip", "", "go:skipped") + "</div>";
     },
     move: function () {
-      return '<p>Move <code>D:\\Downloads\\Cool.Game</code><br>(212 files, 3.4 GB)<br>to <code>C:\\Games\\Cool.Game</code>?</p><div class="row">' + btn("Yes, move it", "ok", "go:moved") + btn("Cancel", "", "go:prompt") + "</div>";
+      return '<p>Move <code>D:\\Downloads\\Dummy.Game</code><br>(212 files, 3.4 GB)<br>to <code>C:\\Games\\Dummy.Game</code>?</p><div class="row">' + btn("Yes, move it", "ok", "go:moved") + btn("Cancel", "", "go:prompt") + "</div>";
     },
     moved: function () {
-      return '<p><span class="ping">@you</span> Moved to <code>C:\\Games\\Cool.Game</code><br>Found 2 exes. Pick exe to run:</p><div class="row">' + btn("Run setup.exe", "ok", "go:welcome") + btn("Skip", "", "go:skipped") + "</div>";
+      return '<p><span class="ping">@you</span> Moved to <code>C:\\Games\\Dummy.Game</code><br>Found 2 exes. Pick exe to run:</p>' + exes() + '<div class="row">' + btn("Run it", "ok", "go:welcome") + btn("Skip", "", "go:skipped") + "</div>";
     },
     skipped: function () { return "<p>Skipped.</p>"; },
     welcome: function () {
@@ -354,6 +408,7 @@ if (folder) { callAsync(function () {}, "C:\\Program Files\\JD Installer Bot\\jd
     if (kind === "go") go(arg);
     else if (kind === "toggle") { S[arg] = !S[arg]; render(); }
     else if (kind === "accept") { S.accept = arg === "1"; render(); }
+    else if (kind === "exe") { S.exe = +arg; render(); }
     else if (kind === "path") { S.path = arg; render(); }
   });
   replayBtn.addEventListener("click", function () { reset(); render(); });
